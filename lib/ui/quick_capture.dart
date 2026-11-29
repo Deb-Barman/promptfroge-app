@@ -55,9 +55,9 @@ class _QuickCaptureFormState extends State<_QuickCaptureForm> {
       const SizedBox(height: 10),
       TextField(controller: _title, maxLength: 200, decoration: const InputDecoration(labelText: 'Title (optional)', counterText: '')),
       const SizedBox(height: 8),
-      Row(children: [
+      // Wrap (not Row) so the three buttons drop to a second line on narrow screens or with large text.
+      Wrap(alignment: WrapAlignment.end, spacing: 8, runSpacing: 4, crossAxisAlignment: WrapCrossAlignment.center, children: [
         TextButton(onPressed: () => Navigator.pop(context), child: const Text('Cancel')),
-        const Spacer(),
         OutlinedButton(
           onPressed: () async {
             final saved = await _save();
@@ -67,7 +67,6 @@ class _QuickCaptureFormState extends State<_QuickCaptureForm> {
           },
           child: const Text('Save & open'),
         ),
-        const SizedBox(width: 8),
         FilledButton(
           onPressed: () async {
             final saved = await _save();
