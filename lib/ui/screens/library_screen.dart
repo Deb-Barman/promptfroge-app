@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
+import '../../app/nav_history.dart';
 import '../../app/shell.dart';
 import '../../core/constants.dart';
 import '../../core/util.dart';
@@ -51,8 +52,24 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen> {
     _selectMode = false;
   }
 
+  late final BackInterceptor _backFn = _onBackIntercept;
+
+  @override
+  void initState() {
+    super.initState();
+    BackInterceptors.add(_backFn);
+  }
+
+  /// Back leaves selection mode first (only while the Library is the visible tab).
+  bool _onBackIntercept(String path) {
+    if (path != '/library' || !_selecting || !mounted) return false;
+    setState(_exitSelect);
+    return true;
+  }
+
   @override
   void dispose() {
+    BackInterceptors.remove(_backFn);
     _scroll.dispose();
     _search.dispose();
     super.dispose();
@@ -420,12 +437,7 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen> {
         if ((catCounts[c.id] ?? 0) > 0 || _category == c.id) MapEntry(c.id, '${c.label} (${catCounts[c.id] ?? 0})'),
     ];
 
-    return PopScope(
-      canPop: !_selecting,
-      onPopInvokedWithResult: (didPop, _) {
-        if (!didPop && _selecting) setState(_exitSelect);
-      },
-      child: Scaffold(
+    return Scaffold(
         backgroundColor: p.bg,
         body: CustomScrollView(controller: _scroll, slivers: [
           SliverToBoxAdapter(
@@ -610,7 +622,6 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen> {
               ),
             ),
         ]),
-      ),
     );
   }
 }

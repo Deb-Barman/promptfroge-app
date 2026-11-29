@@ -19,11 +19,31 @@ import '../ui/screens/learn_screen.dart';
 import '../ui/screens/library_screen.dart';
 import '../ui/screens/patterns_screen.dart';
 import '../ui/screens/settings_screen.dart';
+import '../ui/screens/shortcuts_screen.dart';
 import '../ui/screens/templates_screen.dart';
 import '../ui/screens/vault_setup_screen.dart';
 import '../ui/widgets/brand_logo.dart';
 import '../ui/widgets/pf_chrome.dart';
+import 'nav_history.dart';
 import 'shell.dart';
+
+/// Soft fade + tiny lift for pages opened from the drawer (about 220 ms, no jank on mid-range phones).
+CustomTransitionPage<void> _page(GoRouterState state, Widget child) => CustomTransitionPage<void>(
+      key: state.pageKey,
+      child: child,
+      transitionDuration: const Duration(milliseconds: 220),
+      reverseTransitionDuration: const Duration(milliseconds: 160),
+      transitionsBuilder: (context, animation, secondary, child) {
+        final curved = CurvedAnimation(parent: animation, curve: Curves.easeOutCubic, reverseCurve: Curves.easeInCubic);
+        return FadeTransition(
+          opacity: curved,
+          child: SlideTransition(position: Tween<Offset>(begin: const Offset(0, 0.015), end: Offset.zero).animate(curved), child: child),
+        );
+      },
+    );
+
+GoRoute _chromePage(String path, Widget Function(GoRouterState) build) =>
+    GoRoute(path: path, pageBuilder: (c, s) => _page(s, PfChrome(currentPath: path, child: build(s))));
 
 final routerProvider = Provider<GoRouter>((ref) {
   final refresh = ValueNotifier<int>(0);
@@ -41,7 +61,7 @@ final routerProvider = Provider<GoRouter>((ref) {
     ref.onDispose(splashTimer.cancel);
   }
 
-  return GoRouter(
+  final router = GoRouter(
     initialLocation: '/dashboard',
     refreshListenable: refresh,
     redirect: (context, state) {
@@ -54,8 +74,10 @@ final routerProvider = Provider<GoRouter>((ref) {
     },
     routes: [
       GoRoute(path: '/vault', builder: (c, s) => const VaultSetupScreen()),
-      StatefulShellRoute.indexedStack(
+      StatefulShellRoute(
         builder: (context, state, shell) => AppShell(navigationShell: shell),
+        // Tabs cross-fade and the hidden ones stop ticking (no wasted animation work while off-screen).
+        navigatorContainerBuilder: (context, shell, children) => _FadeBranches(currentIndex: shell.currentIndex, children: children),
         branches: [
           StatefulShellBranch(routes: [GoRoute(path: '/dashboard', builder: (c, s) => const DashboardScreen())]),
           StatefulShellBranch(routes: [GoRoute(path: '/editor', builder: (c, s) => const EditorScreen())]),
@@ -64,16 +86,82 @@ final routerProvider = Provider<GoRouter>((ref) {
           StatefulShellBranch(routes: [GoRoute(path: '/settings', builder: (c, s) => const SettingsScreen())]),
         ],
       ),
-      GoRoute(path: '/templates', builder: (c, s) => PfChrome(currentPath: '/templates', child: const TemplatesScreen())),
-      GoRoute(path: '/patterns', builder: (c, s) => PfChrome(currentPath: '/patterns', child: const PatternsScreen())),
-      GoRoute(path: '/chains', builder: (c, s) => PfChrome(currentPath: '/chains', child: const ChainsScreen())),
-      GoRoute(path: '/history', builder: (c, s) => PfChrome(currentPath: '/history', child: HistoryScreen(initialPromptId: s.uri.queryParameters['id']))),
-      GoRoute(path: '/analytics', builder: (c, s) => PfChrome(currentPath: '/analytics', child: const AnalyticsScreen())),
-      GoRoute(path: '/compare', builder: (c, s) => PfChrome(currentPath: '/compare', child: const CompareScreen())),
-      GoRoute(path: '/learn', builder: (c, s) => PfChrome(currentPath: '/learn', child: const LearnScreen())),
-      GoRoute(path: '/graph', builder: (c, s) => PfChrome(currentPath: '/graph', child: const GraphScreen())),
-      GoRoute(path: '/data', builder: (c, s) => PfChrome(currentPath: '/data', child: const DataScreen())),
-      GoRoute(path: '/date-search', builder: (c, s) => PfChrome(currentPath: '/date-search', child: const DateSearchScreen())),
+      _chromePage('/templates', (s) => const TemplatesScreen()),
+      _chromePage('/shortcuts', (s) => const ShortcutsScreen()),
+      _chromePage('/patterns', (s) => const PatternsScreen()),
+      _chromePage('/chains', (s) => const ChainsScreen()),
+      GoRoute(path: '/history', pageBuilder: (c, s) => _page(s, PfChrome(currentPath: '/history', child: HistoryScreen(initialPromptId: s.uri.queryParameters['id'])))),
+      _chromePage('/analytics', (s) => const AnalyticsScreen()),
+      _chromePage('/compare', (s) => const CompareScreen()),
+      _chromePage('/learn', (s) => const LearnScreen()),
+      _chromePage('/graph', (s) => const GraphScreen()),
+      _chromePage('/data', (s) => const DataScreen()),
+      _chromePage('/date-search', (s) => const DateSearchScreen()),
     ],
   );
+
+  // Remember visited screens so the back button can walk back through them.
+  void track() {
+    final cfg = router.routerDelegate.currentConfiguration;
+    if (cfg.isEmpty) return;
+    NavHistory.record(cfg.uri.toString());
+  }
+
+  router.routerDelegate.addListener(track);
+  ref.onDispose(() {
+    router.routerDelegate.removeListener(track);
+    NavHistory.clear();
+  });
+  return router;
 });
+
+/// Keeps every tab alive (so the editor, library scroll position etc. survive) but only paints and ticks the
+/// current one, with a short fade when switching.
+class _FadeBranches extends StatelessWidget {
+  final int currentIndex;
+  final List<Widget> children;
+  const _FadeBranches({required this.currentIndex, required this.children});
+
+  @override
+  Widget build(BuildContext context) {
+    return Stack(fit: StackFit.expand, children: [
+      for (var i = 0; i < children.length; i++)
+        Offstage(
+          offstage: i != currentIndex,
+          child: TickerMode(
+            enabled: i == currentIndex,
+            child: _FadeIn(active: i == currentIndex, child: RepaintBoundary(child: children[i])),
+          ),
+        ),
+    ]);
+  }
+}
+
+class _FadeIn extends StatefulWidget {
+  final bool active;
+  final Widget child;
+  const _FadeIn({required this.active, required this.child});
+
+  @override
+  State<_FadeIn> createState() => _FadeInState();
+}
+
+class _FadeInState extends State<_FadeIn> with SingleTickerProviderStateMixin {
+  late final AnimationController _c = AnimationController(vsync: this, duration: const Duration(milliseconds: 180), value: 1);
+  late final Animation<double> _opacity = CurvedAnimation(parent: _c, curve: Curves.easeOut);
+
+  @override
+  void didUpdateWidget(_FadeIn old) {
+    super.didUpdateWidget(old);
+    if (widget.active && !old.active) _c.forward(from: 0);
+  }
+
+  @override
+  void dispose() {
+    _c.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => FadeTransition(opacity: _opacity, child: widget.child);
+}

@@ -34,7 +34,7 @@ class _DataScreenState extends ConsumerState<DataScreen> {
     'templates': 'Templates',
     'patterns': 'My patterns',
     'chains': 'Chains',
-    'shortcuts': 'Snippets',
+    'shortcuts': 'Shortcuts',
     'history': 'Version history',
   };
 
@@ -119,7 +119,7 @@ class _DataScreenState extends ConsumerState<DataScreen> {
           context: context,
           builder: (ctx) => AlertDialog(
             title: const Text('Restore backup'),
-            content: Text('This backup contains $summary.\n\nMerge adds items and overwrites ones with the same id. Replace first removes your existing prompts, templates, patterns, snippets and chains from the folder.'),
+            content: Text('This backup contains $summary.\n\nMerge adds items and overwrites ones with the same id. Replace first removes your existing prompts, templates, patterns, shortcuts and chains from the folder.'),
             actions: [
               TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Cancel')),
               TextButton(onPressed: () => Navigator.pop(ctx, 'replace'), child: Text('Replace', style: TextStyle(color: ctx.pf.red))),
@@ -198,7 +198,7 @@ class _DataScreenState extends ConsumerState<DataScreen> {
           FilledButton.icon(icon: const Icon(Icons.ios_share, size: 18), label: const Text('Export & share'), onPressed: _kinds.isEmpty || _busy ? null : _export),
           ]),
           _DataGroup(title: 'Full backup (JSON)', children: [
-          Text('Everything — prompts, templates, patterns, chains, snippets, groups, saved searches, structures and version history — in one file. Compatible with backups from the original Prompt Forge web app.', style: TextStyle(color: p.textSecondary, fontSize: 13)),
+          Text('Everything — prompts, templates, patterns, chains, shortcuts, groups, saved searches, structures and version history — in one file. Compatible with backups from the original Prompt Forge web app.', style: TextStyle(color: p.textSecondary, fontSize: 13)),
           const SizedBox(height: 8),
           OutlinedButton.icon(icon: const Icon(Icons.backup_outlined, size: 18), label: const Text('Create backup'), onPressed: _busy ? null : _backup),
           ]),

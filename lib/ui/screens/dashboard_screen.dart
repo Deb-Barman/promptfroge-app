@@ -107,7 +107,7 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
             const SizedBox(height: 12),
             PfStatCard(icon: Icons.web_asset_outlined, value: '${sum.totalTemplates}', label: 'Templates'),
             const SizedBox(height: 12),
-            PfStatCard(icon: Icons.data_object, value: '${data.snippets.length}', label: 'Snippets'),
+            PfStatCard(icon: Icons.data_object, value: '${data.snippets.length}', label: 'Shortcuts'),
             const SizedBox(height: 12),
             PfStatCard(icon: Icons.notes, value: '$_words', label: 'Words written'),
             const SizedBox(height: 12),

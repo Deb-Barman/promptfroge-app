@@ -71,7 +71,7 @@ class _SearchBodyState extends State<_SearchBody> {
         break;
       case 'snippet':
         final s = data.snippets[r.id];
-        if (s != null) copyToClipboard(ctx, s.body, message: 'Snippet copied');
+        if (s != null) copyToClipboard(ctx, s.body, message: 'Shortcut copied');
         break;
     }
   }
@@ -103,7 +103,7 @@ class _SearchBodyState extends State<_SearchBody> {
                           leading: Icon(_icon(r.kind), color: p.amber),
                           title: Text(r.title, maxLines: 1, overflow: TextOverflow.ellipsis),
                           subtitle: Text(r.snippet.replaceAll('\n', ' '), maxLines: 2, overflow: TextOverflow.ellipsis),
-                          trailing: Text(r.kind, style: TextStyle(color: p.textTertiary, fontSize: 11.5)),
+                          trailing: Text(r.kind == 'snippet' ? 'shortcut' : r.kind, style: TextStyle(color: p.textTertiary, fontSize: 11.5)),
                           onTap: () => _open(r),
                         );
                       },

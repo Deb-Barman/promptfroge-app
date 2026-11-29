@@ -5,6 +5,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
+import '../../../app/nav_history.dart';
 import '../../../app/shell.dart';
 import '../../../core/constants.dart';
 import '../../../core/util.dart';
@@ -22,6 +23,8 @@ import '../../prompt_export_sheet.dart';
 import '../../theme/app_theme.dart';
 import '../../widgets/brain_sheet.dart';
 import '../../widgets/common.dart';
+import '../../widgets/model_picker.dart';
+import '../shortcuts_screen.dart' show normalizeShortcutTrigger;
 import 'code_editor.dart';
 import 'editor_tools.dart';
 import 'insights_panel.dart';
@@ -100,6 +103,7 @@ class _EditorScreenState extends ConsumerState<EditorScreen> with WidgetsBinding
     WidgetsBinding.instance.addObserver(this);
     _body.addListener(_onBodyChanged);
     _focus.addListener(_onFocusChanged);
+    BackInterceptors.add(_backFn);
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
       final r = ref.read(editorRequestProvider);
@@ -107,8 +111,29 @@ class _EditorScreenState extends ConsumerState<EditorScreen> with WidgetsBinding
     });
   }
 
+  late final BackInterceptor _backFn = _onBackIntercept;
+
+  /// Back closes the editor's own transient UI first (suggestion list, find bar, insights panel, tool rows).
+  bool _onBackIntercept(String path) {
+    if (path != '/editor' || !mounted) return false;
+    if (_suggestions.isNotEmpty || _popupHint != null) {
+      _dismissPopup();
+      return true;
+    }
+    if (_findOpen) {
+      setState(() => _findOpen = false);
+      return true;
+    }
+    if (_insights) {
+      setState(() => _insights = false);
+      return true;
+    }
+    return false;
+  }
+
   @override
   void dispose() {
+    BackInterceptors.remove(_backFn);
     WidgetsBinding.instance.removeObserver(this);
     _autosave?.cancel();
     _suggestTimer?.cancel();
@@ -482,7 +507,7 @@ class _EditorScreenState extends ConsumerState<EditorScreen> with WidgetsBinding
         // Like the web editor: a bare prefix with nothing behind it still answers, with a hint.
         final hint = items.isEmpty && trig.query.isEmpty
             ? const {
-                'snippet': 'No snippets yet — create one under Templates → Snippets.',
+                'snippet': 'No shortcuts yet — save text with “Save as shortcut…” or open Shortcuts from the menu.',
                 'prompt': 'No saved prompts yet — save one and it appears here.',
                 'pattern': 'No patterns to insert.',
                 'template': 'No templates yet — create one under Templates.',
@@ -537,9 +562,10 @@ class _EditorScreenState extends ConsumerState<EditorScreen> with WidgetsBinding
         return;
       }
       final atBoundary = before.isEmpty || RegExp(r'\s$').hasMatch(before);
-      final preds = atBoundary ? model.predictNext(before, usage: bs.usage, limit: force ? 8 : 4) : const <BrainHit>[];
-      if (force && preds.isNotEmpty) {
-        // asked for explicitly: show the predictions as a list under the caret too
+      final showAfterSpace = popup && before.endsWith(' ') && ref.read(deviceSettingsProvider).suggestAfterSpace;
+      final preds = atBoundary ? model.predictNext(before, usage: bs.usage, limit: (force || showAfterSpace) ? 8 : 4) : const <BrainHit>[];
+      if ((force || showAfterSpace) && preds.isNotEmpty) {
+        // asked for explicitly, or typing a space: show the next-word / phrase predictions as a list under the caret (like the web editor)
         _sugReplaceStart = cursor;
         _sugReplaceEnd = cursor;
         setState(() {
@@ -773,14 +799,22 @@ class _EditorScreenState extends ConsumerState<EditorScreen> with WidgetsBinding
       case 'snippet':
         final sel = _body.selection;
         final chosen = sel.isValid && !sel.isCollapsed ? sel.textInside(_body.text) : _body.text;
-        final trig = await textPrompt(context, title: 'Save as snippet', label: 'Trigger (e.g. /sig)', initial: '/', confirmLabel: 'Save');
+        final trig = await textPrompt(context, title: 'Save as shortcut', label: 'Shortcut name (e.g. /Role)', initial: '/', confirmLabel: 'Save');
         if (trig != null) {
-          var t = trig.trim().replaceAll(RegExp(r'\s+'), '');
-          if (t.isEmpty || t == '/') return;
-          if (!t.startsWith('/')) t = '/$t';
+          final t = normalizeShortcutTrigger(trig);
+          if (t.isEmpty) return;
+          final clash = ref.read(vaultProvider).data.snippets.values.any((x) => x.trigger.toLowerCase() == t.toLowerCase());
+          if (clash) {
+            if (mounted) toast(context, '$t is already a shortcut. Pick another name.');
+            return;
+          }
           await _vault.saveSnippet(Snippet(trigger: t, body: chosen));
-          if (mounted) toast(context, 'Snippet $t saved');
+          if (mounted) toast(context, 'Shortcut $t saved. Type / to use it.');
         }
+        break;
+      case 'shortcuts':
+        await _flush();
+        if (mounted) context.go('/shortcuts');
         break;
       case 'related':
         await _showRelated();
@@ -958,12 +992,7 @@ class _EditorScreenState extends ConsumerState<EditorScreen> with WidgetsBinding
     final compact = kbOpen && _focus.hasFocus && !zen;
     final showTools = !zen && !compact && _toolsOpen;
 
-    return PopScope(
-      canPop: !zen,
-      onPopInvokedWithResult: (didPop, _) {
-        if (!didPop && zen) ref.read(zenModeProvider.notifier).state = false;
-      },
-      child: Scaffold(
+    return Scaffold(
         backgroundColor: p.editorBg,
         body: SafeArea(
           top: zen,
@@ -1019,14 +1048,17 @@ class _EditorScreenState extends ConsumerState<EditorScreen> with WidgetsBinding
                     flex: 4,
                     child: Container(
                       decoration: BoxDecoration(border: Border(top: BorderSide(color: p.border))),
-                      child: ValueListenableBuilder<TextEditingValue>(
-                        valueListenable: _body,
-                        builder: (context, v, _) => EditorInsights(
-                          text: v.text,
-                          blocks: _blocks,
-                          profileId: ref.watch(vaultProvider).data.settings.scoringProfile,
-                          onProfile: (id) => ref.read(vaultProvider.notifier).updateSettings(ref.read(vaultProvider).data.settings.clone()..scoringProfile = id),
-                        ),
+                      child: EditorInsights(
+                        controller: _body,
+                        blocks: _blocks,
+                        promptId: _prompt?.id,
+                        profileId: vault.data.settings.scoringProfile,
+                        onProfile: (id) => ref.read(vaultProvider.notifier).updateSettings(ref.read(vaultProvider).data.settings.clone()..scoringProfile = id),
+                        onCopyAs: () async {
+                          FocusScope.of(context).unfocus();
+                          await showEditorTools(context, this, initialTab: 4);
+                        },
+                        onOpenPrompt: (id) => openInEditor(context, ref, promptId: id),
                       ),
                     ),
                   ),
@@ -1036,7 +1068,6 @@ class _EditorScreenState extends ConsumerState<EditorScreen> with WidgetsBinding
             if (zen) Positioned(top: 8, right: 10, child: RailButton(icon: Icons.fullscreen_exit, tooltip: 'Exit Zen mode', color: p.textSecondary, onTap: () => _menu('zen'))),
           ]),
         ),
-      ),
     );
   }
 
@@ -1099,7 +1130,8 @@ class _EditorScreenState extends ConsumerState<EditorScreen> with WidgetsBinding
           const PopupMenuItem(value: 'duplicate', child: Text('Duplicate')),
           const PopupMenuDivider(),
           const PopupMenuItem(value: 'template', child: Text('Save as template…')),
-          const PopupMenuItem(value: 'snippet', child: Text('Save as snippet…')),
+          const PopupMenuItem(value: 'snippet', child: Text('Save as shortcut…')),
+          const PopupMenuItem(value: 'shortcuts', child: Text('Manage shortcuts')),
           const PopupMenuDivider(),
           const PopupMenuItem(value: 'delete', child: Text('Delete')),
         ],
@@ -1225,7 +1257,7 @@ class _EditorScreenState extends ConsumerState<EditorScreen> with WidgetsBinding
       popupHeight: _suggestions.isEmpty ? SuggestionPopup.hintHeight : SuggestionPopup.heightFor(_suggestions.length),
       popupWidth: _suggestions.isEmpty ? 270 : SuggestionPopup.widthFor(_suggestions, 300),
       scrollController: _scroll,
-      hint: 'Write your prompt…  Try / for snippets, // for prompts, @ for links, {{ for variables.',
+      hint: 'Write your prompt…  Try / for shortcuts, // for prompts, @ for links, {{ for variables.',
     );
     if (zen) return editor;
     return Padding(
@@ -1272,7 +1304,7 @@ class _EditorScreenState extends ConsumerState<EditorScreen> with WidgetsBinding
         final model = d.settings.selectedModel;
         final custom = d.settings.customModels;
         final tok = TokenEstimator.estimateTokens(v.text, model, custom);
-        final ctx = TokenEstimator.contextStatus(v.text, model, custom);
+        final ctx = TokenEstimator.statusForTokens(tok, model, custom);
         final exact = TokenEstimator.isExact(model, custom);
         final modelLabel = TokenEstimator.getModel(model, custom).label;
         final overWords = ds.wordCountWarning > 0 && words > ds.wordCountWarning;
@@ -1289,10 +1321,24 @@ class _EditorScreenState extends ConsumerState<EditorScreen> with WidgetsBinding
                   Text(saveText, style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.w600, color: saveColor)),
                   Padding(padding: const EdgeInsets.symmetric(horizontal: 7), child: Text('·', style: TextStyle(color: p.textTertiary))),
                   Expanded(
-                    child: Text(
-                      overWords ? '$words words — over your ${ds.wordCountWarning}-word limit · ${exact ? '' : '~'}$tok tok' : '$words words · ${exact ? '' : '~'}$tok tok ($modelLabel)',
-                      overflow: TextOverflow.ellipsis,
-                      style: TextStyle(fontSize: 11.5, color: statColor, fontFamily: kMonoFallback.first, fontFamilyFallback: kMonoFallback),
+                    child: GestureDetector(
+                      behavior: HitTestBehavior.opaque,
+                      onTap: () {
+                        FocusScope.of(context).unfocus();
+                        showModelPicker(context);
+                      },
+                      child: Row(children: [
+                        Flexible(
+                          child: Text(
+                            overWords ? '$words words — over your ${ds.wordCountWarning}-word limit · ${exact ? '' : '~'}$tok tok' : '$words words · ${exact ? '' : '~'}$tok tok ($modelLabel)',
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(fontSize: 11.5, color: statColor, fontFamily: kMonoFallback.first, fontFamilyFallback: kMonoFallback),
+                          ),
+                        ),
+                        const SizedBox(width: 3),
+                        Icon(Icons.unfold_more_rounded, size: 14, color: statColor),
+                      ]),
                     ),
                   ),
                   if (_liveScore != null)
@@ -1337,7 +1383,7 @@ class _EditorScreenState extends ConsumerState<EditorScreen> with WidgetsBinding
                 ),
               ),
               for (final t in const [
-                ['/', 'snippet'],
+                ['/', 'shortcut'],
                 ['//', 'prompt'],
                 ['///', 'pattern'],
                 ['\\', 'template'],

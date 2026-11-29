@@ -79,7 +79,7 @@ class _AnalyticsScreenState extends ConsumerState<AnalyticsScreen> {
         const SizedBox(height: 12),
         PfStatCard(icon: Icons.text_snippet_outlined, value: '${s.totalWords}', label: 'Total words'),
         const SizedBox(height: 12),
-        PfStatCard(icon: Icons.bolt, value: '${s.totalSnippets}', label: 'Snippets'),
+        PfStatCard(icon: Icons.bolt, value: '${s.totalSnippets}', label: 'Shortcuts'),
         const SizedBox(height: 12),
         PfStatCard(icon: Icons.speed, value: s.avgScore.toStringAsFixed(0), label: 'Avg. score'),
         const SectionTitle('Activity — last 14 days (prompts edited)'),

@@ -88,8 +88,12 @@ class TokenEstimator {
   }
 
   static ContextStatus contextStatus(String? text, String modelId, List<CustomModel> custom) {
+    return statusForTokens(estimateTokens(text, modelId, custom), modelId, custom);
+  }
+
+  /// Context status for a token count you already have (avoids counting the same text twice per keystroke).
+  static ContextStatus statusForTokens(int tokens, String modelId, List<CustomModel> custom) {
     final model = getModel(modelId, custom);
-    final tokens = estimateTokens(text, modelId, custom);
     final pct = Utils.clamp((tokens / model.contextWindow) * 100, 0, 999).toDouble();
     var level = 'ok';
     if (pct >= 95) {
@@ -98,5 +102,12 @@ class TokenEstimator {
       level = 'warn';
     }
     return ContextStatus(tokens, model.contextWindow, pct, level);
+  }
+
+  /// Cost for a token count you already have (completion defaults to a quarter of the prompt, like [estimateCost]).
+  static double costForTokens(int promptTokens, String modelId, List<CustomModel> custom, {int? completionTokens}) {
+    final model = getModel(modelId, custom);
+    final comp = completionTokens ?? (promptTokens * 0.25).round();
+    return (promptTokens / 1e6) * model.priceIn + (comp / 1e6) * model.priceOut;
   }
 }

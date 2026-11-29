@@ -9,7 +9,7 @@ import '../../theme/app_theme.dart';
 import '../../widgets/common.dart';
 
 /// The floating completion list shown right under the caret, like the web editor: compact rows, the best match
-/// highlighted with an amber edge, a small WORD / PHRASE / SNIPPET tag on the right, and a thin scrollbar when
+/// highlighted with an amber edge, a small WORD / PHRASE / SHORTCUT tag on the right, and a thin scrollbar when
 /// there are more than [maxRows] matches.
 class SuggestionPopup extends StatefulWidget {
   final List<SuggestionItem> items;
@@ -99,7 +99,7 @@ class _SuggestionPopupState extends State<SuggestionPopup> {
                 child: Row(children: [
                   Expanded(child: Text(Utils.truncate(s.label.replaceAll('\n', ' '), 40), maxLines: 1, overflow: TextOverflow.ellipsis, style: mono)),
                   const SizedBox(width: 10),
-                  Text(s.src.toUpperCase(), style: TextStyle(fontSize: 9.5, letterSpacing: 0.9, fontWeight: FontWeight.w700, color: p.textTertiary)),
+                  Text((s.src == 'snippet' ? 'shortcut' : s.src).toUpperCase(), style: TextStyle(fontSize: 9.5, letterSpacing: 0.9, fontWeight: FontWeight.w700, color: p.textTertiary)),
                 ]),
               ),
             );

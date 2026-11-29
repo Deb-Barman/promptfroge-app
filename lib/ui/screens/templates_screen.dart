@@ -14,7 +14,7 @@ import '../widgets/fill_variables.dart';
 import '../widgets/groups_ui.dart';
 import '../new_template_dialog.dart';
 
-/// Templates (reusable prompts with {{variables}}) and snippets (/trigger text expansions).
+/// Templates: reusable prompts with {{variables}}. (Shortcuts, the /trigger text expansions, have their own screen.)
 class TemplatesScreen extends ConsumerStatefulWidget {
   const TemplatesScreen({super.key});
 
@@ -29,7 +29,6 @@ class _TemplatesScreenState extends ConsumerState<TemplatesScreen> {
   String? _groupId;
   final Set<String> _sel = {};
   bool _selectMode = false;
-  int _tab = 0;
   final ScrollController _scroll = ScrollController();
   int _perPage = 50; // 0 = all
   int _page = 0;
@@ -44,14 +43,14 @@ class _TemplatesScreenState extends ConsumerState<TemplatesScreen> {
 
   void _toggleSel(String id) => setState(() => _sel.contains(id) ? _sel.remove(id) : _sel.add(id));
 
-  Future<void> _bulkDelete(bool templates) async {
+  Future<void> _bulkDelete() async {
     final ids = _sel.toList();
-    final noun = templates ? 'templates' : 'snippets';
+    const noun = 'templates';
     final ok = await confirmDialog(context, title: 'Delete ${ids.length} $noun?', message: 'They are removed from your folder.', confirmLabel: 'Delete', destructive: true);
     if (!ok) return;
     final vn = ref.read(vaultProvider.notifier);
     for (final id in ids) {
-      templates ? await vn.deleteTemplate(id) : await vn.deleteSnippet(id);
+      await vn.deleteTemplate(id);
     }
     if (mounted) setState(_exitSelect);
   }
@@ -75,10 +74,6 @@ class _TemplatesScreenState extends ConsumerState<TemplatesScreen> {
     await showPfSheet<void>(context, title: t == null ? 'New template' : 'Edit template', full: true, builder: (ctx) => _TemplateForm(template: t));
   }
 
-  Future<void> _editSnippet(Snippet? s) async {
-    await showPfSheet<void>(context, title: s == null ? 'New snippet' : 'Edit snippet', full: true, builder: (ctx) => _SnippetForm(snippet: s));
-  }
-
   @override
   Widget build(BuildContext context) {
     final p = context.pf;
@@ -91,7 +86,6 @@ class _TemplatesScreenState extends ConsumerState<TemplatesScreen> {
       return q.isEmpty || '${t.name} ${t.body}'.toLowerCase().contains(q);
     }).toList()
       ..sort((a, b) => b.updatedAt.compareTo(a.updatedAt));
-    final snippets = d.snippets.values.where((s) => q.isEmpty || '${s.trigger} ${s.body}'.toLowerCase().contains(q)).toList()..sort((a, b) => a.trigger.compareTo(b.trigger));
 
     final mono = TextStyle(fontFamily: kMonoFallback.first, fontFamilyFallback: kMonoFallback);
 
@@ -101,23 +95,6 @@ class _TemplatesScreenState extends ConsumerState<TemplatesScreen> {
           child: Text(t, style: mono.copyWith(fontSize: 11.5, color: p.textSecondary)),
         );
 
-    Widget seg(int i, String label, int count) {
-      final on = _tab == i;
-      return Expanded(
-        child: InkWell(
-          onTap: () => setState(() {
-            _tab = i;
-            _exitSelect();
-          }),
-          child: Container(
-            padding: const EdgeInsets.symmetric(vertical: 11),
-            decoration: BoxDecoration(border: Border(bottom: BorderSide(color: on ? p.amber : p.borderSubtle, width: on ? 2 : 1))),
-            child: Text('$label ($count)', textAlign: TextAlign.center, style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.w600, color: on ? p.amber : p.textTertiary)),
-          ),
-        ),
-      );
-    }
-
     final header = _selecting
         ? Padding(
             padding: const EdgeInsets.fromLTRB(0, 18, 0, 14),
@@ -125,18 +102,18 @@ class _TemplatesScreenState extends ConsumerState<TemplatesScreen> {
               Text(_sel.isEmpty ? 'Select items' : '${_sel.length} selected', style: TextStyle(fontSize: 26, fontWeight: FontWeight.w700, letterSpacing: -0.3, color: p.text)),
               const SizedBox(height: 14),
               Wrap(spacing: 8, runSpacing: 8, children: [
-                if (_tab == 0) PfBtn(label: 'Add to group', icon: Icons.folder_special_outlined, primary: true, onPressed: _sel.isEmpty ? null : () => showGroupMembership(context, kind: 'templates', ids: _sel.toList())),
-                PfBtn(label: 'Delete', icon: Icons.delete_outline, onPressed: _sel.isEmpty ? null : () => _bulkDelete(_tab == 0)),
+                PfBtn(label: 'Add to group', icon: Icons.folder_special_outlined, primary: true, onPressed: _sel.isEmpty ? null : () => showGroupMembership(context, kind: 'templates', ids: _sel.toList())),
+                PfBtn(label: 'Delete', icon: Icons.delete_outline, onPressed: _sel.isEmpty ? null : _bulkDelete),
                 PfBtn(label: 'Done', onPressed: () => setState(_exitSelect)),
               ]),
             ]),
           )
         : PfPageHeader(
-            title: _tab == 0 ? 'Templates' : 'Snippets',
-            subtitle: _tab == 0 ? 'Reusable prompts with {{variables}} you fill in through a form. ${templates.length} ${templates.length == 1 ? 'template' : 'templates'}' : 'Short /triggers that expand into longer text while you type. ${snippets.length} ${snippets.length == 1 ? 'snippet' : 'snippets'}',
+            title: 'Templates',
+            subtitle: 'Reusable prompts with {{variables}} you fill in through a form. ${templates.length} ${templates.length == 1 ? 'template' : 'templates'}',
             actions: [
               PfBtn(label: 'Select', onPressed: () => setState(() => _selectMode = true)),
-              PfBtn(label: _tab == 0 ? 'New Template' : 'New Snippet', icon: Icons.add, primary: true, onPressed: () => _tab == 0 ? showNewTemplateDialog(context, ref) : _editSnippet(null)),
+              PfBtn(label: 'New Template', icon: Icons.add, primary: true, onPressed: () => showNewTemplateDialog(context, ref)),
               PfIconBtn(icon: Icons.folder_special_outlined, tooltip: 'Manage groups', onPressed: () => showGroupsManager(context, kind: 'templates', selectedId: _groupId, onSelect: (id) => setState(() => _groupId = id))),
             ],
           );
@@ -235,57 +212,8 @@ class _TemplatesScreenState extends ConsumerState<TemplatesScreen> {
       );
     }
 
-    Widget snippetCard(Snippet s) {
-      final selected = _sel.contains(s.id);
-      return PfCard(
-        padding: const EdgeInsets.fromLTRB(14, 12, 6, 12),
-        onTap: _selecting ? () => _toggleSel(s.id) : () => _editSnippet(s),
-        onLongPress: () => setState(() {
-          _selectMode = true;
-          _toggleSel(s.id);
-        }),
-        borderColor: selected ? p.amber : null,
-        color: selected ? p.amber.withValues(alpha: 0.06) : null,
-        child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
-          if (_selecting) selectMark(selected),
-          Expanded(
-            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-              Container(
-                padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 3),
-                decoration: BoxDecoration(color: p.amber.withValues(alpha: 0.12), borderRadius: BorderRadius.circular(8)),
-                child: Text(s.trigger, style: mono.copyWith(color: p.amber, fontWeight: FontWeight.w800, fontSize: 13.5)),
-              ),
-              const SizedBox(height: 8),
-              Text(Utils.truncate(s.body.replaceAll(RegExp(r'\s+'), ' '), 180), maxLines: 2, overflow: TextOverflow.ellipsis, style: mono.copyWith(color: p.textTertiary, fontSize: 12.5, height: 1.5)),
-              const SizedBox(height: 8),
-              Text('Used ${s.useCount}×', style: mono.copyWith(fontSize: 11.5, color: p.textTertiary)),
-            ]),
-          ),
-          if (!_selecting)
-            PopupMenuButton<String>(
-              tooltip: 'More',
-              icon: Icon(Icons.more_vert, size: 20, color: p.textTertiary),
-              onSelected: (v) async {
-                if (v == 'edit') _editSnippet(s);
-                if (v == 'copy') copyToClipboard(context, s.body, message: 'Snippet text copied');
-                if (v == 'delete') {
-                  final ok = await confirmDialog(context, title: 'Delete snippet?', message: 'Snippet ${s.trigger} is removed.', confirmLabel: 'Delete', destructive: true);
-                  if (ok) await ref.read(vaultProvider.notifier).deleteSnippet(s.id);
-                }
-              },
-              itemBuilder: (_) => const [
-                PopupMenuItem(value: 'edit', child: Text('Edit')),
-                PopupMenuItem(value: 'copy', child: Text('Copy text')),
-                PopupMenuDivider(),
-                PopupMenuItem(value: 'delete', child: Text('Delete')),
-              ],
-            ),
-        ]),
-      );
-    }
-
-    final items = _tab == 0 ? templates.length : snippets.length;
-    final sig = '$_tab|$_q|$_cat|$_groupId|$_perPage';
+    final items = templates.length;
+    final sig = '$_q|$_cat|$_groupId|$_perPage';
     if (sig != _sig) {
       _sig = sig;
       _page = 0;
@@ -307,10 +235,8 @@ class _TemplatesScreenState extends ConsumerState<TemplatesScreen> {
             padding: const EdgeInsets.symmetric(horizontal: 16),
             child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
               header,
-              Row(children: [seg(0, 'Templates', d.templates.length), seg(1, 'Snippets', d.snippets.length)]),
-              const SizedBox(height: 14),
-              SearchField(controller: _search, hint: _tab == 0 ? 'Search ${d.templates.length} templates…' : 'Search snippets…', onChanged: (v) => setState(() => _q = v)),
-              if (_tab == 0) ...[
+              SearchField(controller: _search, hint: 'Search ${d.templates.length} templates…', onChanged: (v) => setState(() => _q = v)),
+              ...[
                 const SizedBox(height: 10),
                 SizedBox(
                   height: 36,
@@ -357,9 +283,7 @@ class _TemplatesScreenState extends ConsumerState<TemplatesScreen> {
         if (items == 0)
           SliverFillRemaining(
             hasScrollBody: false,
-            child: _tab == 0
-                ? EmptyState(icon: Icons.web_asset_outlined, title: 'No templates yet', body: 'Turn a prompt you write often into a reusable template with {{variables}}.', actionLabel: 'Create a template', onAction: () => showNewTemplateDialog(context, ref))
-                : EmptyState(icon: Icons.bolt, title: 'No snippets yet', body: 'A snippet expands when you type its trigger (like /sig) in the editor.', actionLabel: 'Create a snippet', onAction: () => _editSnippet(null)),
+            child: EmptyState(icon: Icons.web_asset_outlined, title: 'No templates yet', body: 'Turn a prompt you write often into a reusable template with {{variables}}.', actionLabel: 'Create a template', onAction: () => showNewTemplateDialog(context, ref)),
           )
         else
           SliverPadding(
@@ -367,7 +291,7 @@ class _TemplatesScreenState extends ConsumerState<TemplatesScreen> {
             sliver: SliverList.separated(
               itemCount: pageEnd - pageStart,
               separatorBuilder: (_, __) => const SizedBox(height: 12),
-              itemBuilder: (c, i) => _tab == 0 ? templateCard(templates[pageStart + i]) : snippetCard(snippets[pageStart + i]),
+              itemBuilder: (c, i) => templateCard(templates[pageStart + i]),
             ),
           ),
         if (items > 0 && pages > 1)
@@ -445,58 +369,6 @@ class _TemplateFormState extends ConsumerState<_TemplateForm> {
         Padding(padding: const EdgeInsets.only(top: 8), child: Wrap(spacing: 6, children: [for (final v in vars) Chip(label: Text('{{$v}}'), visualDensity: VisualDensity.compact)])),
       const SizedBox(height: 16),
       FilledButton(onPressed: _save, child: const Text('Save template')),
-    ]);
-  }
-}
-
-class _SnippetForm extends ConsumerStatefulWidget {
-  final Snippet? snippet;
-  const _SnippetForm({this.snippet});
-
-  @override
-  ConsumerState<_SnippetForm> createState() => _SnippetFormState();
-}
-
-class _SnippetFormState extends ConsumerState<_SnippetForm> {
-  late final _trigger = TextEditingController(text: widget.snippet?.trigger ?? '/');
-  late final _body = TextEditingController(text: widget.snippet?.body ?? '');
-
-  @override
-  void dispose() {
-    _trigger.dispose();
-    _body.dispose();
-    super.dispose();
-  }
-
-  Future<void> _save() async {
-    var t = _trigger.text.trim().replaceAll(RegExp(r'\s+'), '');
-    if (!t.startsWith('/')) t = '/$t';
-    if (t.length < 2 || _body.text.trim().isEmpty) {
-      toast(context, 'A snippet needs a trigger (like /sig) and some text.');
-      return;
-    }
-    final d = ref.read(vaultProvider).data;
-    final clash = d.snippets.values.any((s) => s.trigger.toLowerCase() == t.toLowerCase() && s.id != widget.snippet?.id);
-    if (clash) {
-      toast(context, 'Another snippet already uses $t.');
-      return;
-    }
-    final base = widget.snippet?.clone() ?? Snippet();
-    base
-      ..trigger = t
-      ..body = _body.text;
-    await ref.read(vaultProvider.notifier).saveSnippet(base);
-    if (mounted) Navigator.pop(context);
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    return ListView(shrinkWrap: true, padding: const EdgeInsets.fromLTRB(16, 0, 16, 20), children: [
-      TextField(controller: _trigger, autocorrect: false, decoration: const InputDecoration(labelText: 'Trigger', hintText: '/sig')),
-      const SizedBox(height: 12),
-      TextField(controller: _body, minLines: 6, maxLines: 14, decoration: const InputDecoration(labelText: 'Expands to', alignLabelWithHint: true)),
-      const SizedBox(height: 16),
-      FilledButton(onPressed: _save, child: const Text('Save snippet')),
     ]);
   }
 }
