@@ -192,11 +192,26 @@ class TriggerDetector {
 
     switch (kind) {
       case 'snippet':
-        return d.snippets.values
-            .where((s) => s.trigger.toLowerCase().startsWith('/${ql}'))
-            .take(8)
-            .map((s) => SuggestionItem(s.trigger, s.body, 'snippet', meta: s.id))
-            .toList();
+        // Shortcuts: names that start with what was typed come first (case-insensitive, so /ro finds /Role),
+        // then names that merely contain it. With nothing typed yet, the most used ones lead.
+        final all = d.snippets.values.toList();
+        int rank(Snippet s) {
+          final t = s.trigger.toLowerCase();
+          if (ql.isEmpty) return 0;
+          if (t == '/$ql') return 0;
+          if (t.startsWith('/$ql')) return 1;
+          if (t.contains(ql)) return 2;
+          return 3;
+        }
+
+        final hits = all.where((s) => rank(s) < 3).toList()
+          ..sort((a, b) {
+            final r = rank(a).compareTo(rank(b));
+            if (r != 0) return r;
+            if (a.useCount != b.useCount) return b.useCount.compareTo(a.useCount);
+            return a.trigger.toLowerCase().compareTo(b.trigger.toLowerCase());
+          });
+        return hits.take(8).map((s) => SuggestionItem(s.trigger, s.body, 'snippet', meta: s.id)).toList();
       case 'prompt':
         return promptPool().map((p) => SuggestionItem(p.displayTitle, p.body, 'prompt', meta: p.id)).toList();
       case 'pattern':
