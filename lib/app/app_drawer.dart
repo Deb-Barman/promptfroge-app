@@ -25,6 +25,7 @@ const List<_Item> _main = [
   _Item(Icons.menu_book_outlined, 'Library', '/library'),
   _Item(Icons.vertical_split_outlined, 'Compare', '/compare'),
   _Item(Icons.dashboard_customize_outlined, 'Templates', '/templates'),
+  _Item(Icons.bolt_outlined, 'Shortcuts', '/shortcuts'),
   _Item(Icons.bubble_chart_outlined, 'Patterns', '/patterns'),
   _Item(Icons.account_tree_outlined, 'Chains', '/chains'),
   _Item(Icons.history, 'History', '/history'),
