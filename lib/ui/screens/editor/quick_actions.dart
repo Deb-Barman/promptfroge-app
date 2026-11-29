@@ -91,7 +91,7 @@ class EditorQuickTools extends StatelessWidget {
   static void shortcuts(BuildContext context) {
     final p = context.pf;
     const rows = [
-      ['/', 'Insert a snippet'],
+      ['/', 'Insert a shortcut'],
       ['//', 'Insert a saved prompt'],
       ['///', 'Insert a pattern'],
       ['\\', 'Insert a template'],
