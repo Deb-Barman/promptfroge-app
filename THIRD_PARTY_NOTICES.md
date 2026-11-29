@@ -1,5 +1,7 @@
 # Third-party notices
 
+Prompt Forge itself is licensed under the Apache License 2.0 (see `LICENSE` and `NOTICE`). The components below are third-party and keep their own licences.
+
 Bundled fonts (all under the SIL Open Font License 1.1; full licence texts are next to the font files in `assets/fonts/`):
 
 | Font | Copyright | Licence file |
