@@ -1,17 +1,42 @@
-name: Build APK
+name: Build APK (test, then build)
 
-# Builds ONE installable Android APK of the app. Nothing else (no tests, no release, no iOS).
+# 1. TEST job : analyses the code and runs every unit + widget test.
+# 2. BUILD job: only if the tests pass, builds the installable Android APK and publishes it.
 #
-# Run it:  push to main, or Actions tab > "Build APK" > Run workflow.
-# Get it:  open the finished run > Artifacts > PromptForge-<version>.apk  (a plain .apk, no unzip needed).
+#   * Every push to main (except docs-only changes): test + build.
+#   * Manually: Actions tab > "Build APK (test, then build)" > Run workflow.
+#     (Emergency only: tick "Skip tests" to build the APK even if a test is failing.)
 #
-# No secrets needed. The APK is signed with the debug key (fine for installing on your own phone).
-# If an older build is already installed on the phone, uninstall it first.
+# SHARE LINK (same link forever, always the newest build):
+#   https://github.com/<owner>/<repo>/releases/download/app-latest/PromptForge.apk   (direct APK download)
+#   https://github.com/<owner>/<repo>/releases/tag/app-latest                        (page with button + QR code)
+# The finished run's Summary page prints both links and a QR code. Anyone can open them WITHOUT a GitHub account
+# only if this repository is public.
+#
+# No secrets are needed. By default the APK is signed with a test key (fine for installing on your own phone).
+# The test key is cached between builds, so a new APK installs OVER the old one without uninstalling.
+# (GitHub drops a cache that is unused for 7 days; if that happens, uninstall the old app once, then install.)
+#
+# Optional: sign with your own key by adding these four repository secrets
+#   ANDROID_KEYSTORE_BASE64, ANDROID_KEYSTORE_PASSWORD, ANDROID_KEY_ALIAS, ANDROID_KEY_PASSWORD
 
 on:
+  workflow_dispatch:
+    inputs:
+      release_notes:
+        description: "What is new in this build (shown on the download page)"
+        type: string
+        default: ""
+      skip_tests:
+        description: "Emergency only: build the APK without running the tests"
+        type: boolean
+        default: false
   push:
     branches: [main]
-  workflow_dispatch:
+    paths-ignore:
+      - "**.md"
+      - "docs/**"
+      - "fastlane/**"
 
 concurrency:
   group: build-apk-${{ github.ref }}
@@ -21,16 +46,70 @@ permissions:
   contents: read
 
 env:
-  FLUTTER_VERSION: '3.50.0'
-  JAVA_VERSION: '17'
+  FLUTTER_VERSION: "3.50.0"
+  JAVA_VERSION: "17"
   APP_NAME: PromptForge
   ORG: com.promptforge
+  DOWNLOAD_PAGE: https://github.com/${{ github.repository }}/releases/tag/app-latest
+  DOWNLOAD_APK: https://github.com/${{ github.repository }}/releases/download/app-latest/PromptForge.apk
 
 jobs:
-  build-apk:
-    name: Build APK
+  test:
+    name: 1 - Analyse + test
+    if: ${{ !(github.event_name == 'workflow_dispatch' && inputs.skip_tests) }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: ${{ env.FLUTTER_VERSION }}
+          channel: stable
+          cache: true
+
+      - run: flutter --version
+      - run: flutter pub get
+
+      # A real compile / type error stops here. Style hints and warnings are shown in the log but do not stop the build.
+      - name: Analyse the code
+        run: flutter analyze --no-fatal-infos --no-fatal-warnings
+
+      # Every test must pass, otherwise the APK is NOT built.
+      - name: Unit + widget tests
+        shell: bash
+        run: |
+          set -o pipefail
+          flutter test --reporter expanded 2>&1 | tee test-output.txt
+
+      - name: Test summary
+        if: ${{ always() }}
+        shell: bash
+        run: |
+          {
+            echo "### Test results"
+            echo '```'
+            if [ -f test-output.txt ]; then tail -n 30 test-output.txt; else echo "Tests did not start."; fi
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - uses: actions/upload-artifact@v7
+        if: ${{ always() }}
+        with:
+          name: test-output
+          path: test-output.txt
+          if-no-files-found: ignore
+          retention-days: 14
+
+  apk:
+    name: 2 - Build APK
+    needs: test
+    # Runs after the tests passed - or when the tests were skipped on purpose (never after a failed test).
+    if: ${{ !failure() && !cancelled() }}
     runs-on: ubuntu-latest
     timeout-minutes: 45
+    permissions:
+      contents: write # lets the job publish the APK on the "app-latest" release
     steps:
       - uses: actions/checkout@v5
 
@@ -45,12 +124,20 @@ jobs:
           channel: stable
           cache: true
 
+      # Keeps the SAME test-signing key between builds, so a new APK installs over the old one.
+      - name: Remember the test-signing key
+        uses: actions/cache@v4
+        with:
+          path: ~/.android/debug.keystore
+          key: promptforge-apk-debug-keystore-v1
+
       - name: Read app version
         id: meta
         run: |
           VERSION=$(grep -m1 '^version:' pubspec.yaml | sed 's/version: *//; s/+.*//' | tr -d '[:space:]')
           echo "version=$VERSION" >> "$GITHUB_OUTPUT"
-          echo "App version: $VERSION"
+          echo "number=${{ github.run_number }}" >> "$GITHUB_OUTPUT"
+          echo "App version: $VERSION (build ${{ github.run_number }})"
 
       # The android/ folder is not committed, so it is generated here (Android only).
       - name: Generate android/ folder (if not committed)
@@ -61,7 +148,7 @@ jobs:
           fi
           flutter pub get
 
-      - name: Patch Android manifest (storage permissions + app name)
+      - name: Patch Android manifest (storage permissions, back gesture, app name)
         run: |
           python3 - <<'PY'
           import sys
@@ -78,6 +165,35 @@ jobs:
         run: |
           pip install --quiet pillow
           python3 tool/make_icons.py
+
+      # Optional: sign with your own key when these four secrets exist. Otherwise the cached test key is used.
+      - name: Release signing (only if the keystore secrets exist)
+        env:
+          KEYSTORE_B64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          if [ -n "$KEYSTORE_B64" ] && [ -n "$KEYSTORE_PASSWORD" ] && [ -n "$KEY_ALIAS" ] && [ -n "$KEY_PASSWORD" ]; then
+            echo "$KEYSTORE_B64" | base64 --decode > android/app/upload-keystore.jks
+            {
+              echo "storePassword=$KEYSTORE_PASSWORD"
+              echo "keyPassword=$KEY_PASSWORD"
+              echo "keyAlias=$KEY_ALIAS"
+              echo "storeFile=upload-keystore.jks"
+            } > android/key.properties
+            python3 - <<'PY'
+          import sys
+          sys.path.insert(0, "tool")
+          import patch_platforms as pp
+          pp.patch_signing()
+          if pp.failures:
+              sys.exit(1)
+          PY
+            echo "Signing with your own key."
+          else
+            echo "No keystore secrets: the APK is signed with the test key (perfect for installing on your own phone)."
+          fi
 
       # Old plugins (file_picker, ...) compile against Android API 34 but newer libraries need 36+.
       # This Gradle init script raises only those plugin modules to 36. It never lowers anything.
@@ -107,21 +223,90 @@ jobs:
           EOF
 
       - name: Build APK
-        run: flutter build apk --release
+        run: |
+          flutter build apk --release \
+            --build-name="${{ steps.meta.outputs.version }}" \
+            --build-number="${{ steps.meta.outputs.number }}"
 
-      - name: Name the APK
+      - name: Name the file + checksum
+        id: pkg
         env:
           VERSION: ${{ steps.meta.outputs.version }}
+          NUMBER: ${{ steps.meta.outputs.number }}
         run: |
           mkdir -p dist
-          cp build/app/outputs/flutter-apk/app-release.apk "dist/${APP_NAME}-${VERSION}.apk"
+          cp build/app/outputs/flutter-apk/app-release.apk "dist/${APP_NAME}.apk"
+          cp build/app/outputs/flutter-apk/app-release.apk "dist/${APP_NAME}-${VERSION}-build${NUMBER}.apk"
+          SIZE=$(du -h "dist/${APP_NAME}.apk" | cut -f1)
+          SHA=$(sha256sum "dist/${APP_NAME}.apk" | cut -d' ' -f1)
+          echo "size=$SIZE" >> "$GITHUB_OUTPUT"
+          echo "sha=$SHA" >> "$GITHUB_OUTPUT"
           ls -la dist
 
       # archive: false -> the APK is downloadable directly (not wrapped in a zip).
       - name: Upload APK
         uses: actions/upload-artifact@v7
         with:
-          path: dist/${{ env.APP_NAME }}-${{ steps.meta.outputs.version }}.apk
+          path: dist/${{ env.APP_NAME }}-${{ steps.meta.outputs.version }}-build${{ steps.meta.outputs.number }}.apk
           archive: false
           if-no-files-found: error
           retention-days: 30
+
+      - name: Write the release page text
+        env:
+          NOTES_INPUT: ${{ github.event.inputs.release_notes }}
+          COMMIT_MSG: ${{ github.event.head_commit.message }}
+        run: |
+          NOTES="${NOTES_INPUT:-$COMMIT_MSG}"
+          [ -z "$NOTES" ] && NOTES="Latest build."
+          QR="https://api.qrserver.com/v1/create-qr-code/?size=240x240&margin=10&data=${DOWNLOAD_APK}"
+          {
+            echo "## Prompt Forge app"
+            echo
+            echo "**Download for Android:** [PromptForge.apk](${DOWNLOAD_APK})"
+            echo
+            echo "[![Scan to download](${QR})](${DOWNLOAD_APK})"
+            echo
+            echo "Scan the code with a phone camera, or tap the link, then open the downloaded file to install."
+            echo "If Android asks, allow *Install unknown apps* for your browser (one time). If it says the app cannot be installed over the old one, uninstall the old app first."
+            echo
+            echo "| | |"
+            echo "|---|---|"
+            echo "| Version | ${{ steps.meta.outputs.version }} (build ${{ steps.meta.outputs.number }}) |"
+            echo "| Size | ${{ steps.pkg.outputs.size }} |"
+            echo "| SHA-256 | \`${{ steps.pkg.outputs.sha }}\` |"
+            echo "| Built from | ${{ github.sha }} |"
+            echo
+            echo "### What is new"
+            echo "$NOTES"
+          } > release-body.md
+          cat release-body.md
+
+      # One release with a fixed tag; each build replaces the APK on it, so the share link never changes.
+      - name: Publish the download page
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: app-latest
+          name: "Prompt Forge app - latest build"
+          prerelease: false
+          make_latest: "true"
+          body_path: release-body.md
+          files: dist/${{ env.APP_NAME }}.apk
+
+      - name: Show the share link on the run page
+        shell: bash
+        run: |
+          {
+            echo "## Your app is ready"
+            echo
+            echo "**Share this link (always the newest build):**"
+            echo
+            echo "- Download page: ${DOWNLOAD_PAGE}"
+            echo "- Direct APK: ${DOWNLOAD_APK}"
+            echo
+            echo "![QR code](https://api.qrserver.com/v1/create-qr-code/?size=220x220&margin=10&data=${DOWNLOAD_APK})"
+            echo
+            echo "Version ${{ steps.meta.outputs.version }} (build ${{ steps.meta.outputs.number }}) - ${{ steps.pkg.outputs.size }}"
+            echo
+            echo "_Anyone can open the link without an account only if this repository is public._"
+          } >> "$GITHUB_STEP_SUMMARY"
