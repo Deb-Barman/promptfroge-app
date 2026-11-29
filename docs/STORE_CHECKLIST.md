@@ -11,5 +11,6 @@ Status legend: [x] done in repo, [ ] needs you.
 - [ ] Play: content rating questionnaire, target audience, data safety form, signing enrolment.
 - [ ] iOS: App Privacy ("Data Not Collected"), age rating, export-compliance answer (no encryption beyond OS), review notes explaining the folder picker.
 - [ ] iOS: confirm file-sharing keys (`UIFileSharingEnabled`, `LSSupportsOpeningDocumentsInPlace`) were patched in `Info.plist`.
-- [ ] Set real bundle id / application id, version, and a license (`LICENSE`).
+- [x] License: Apache License 2.0 (`LICENSE`, `NOTICE`).
+- [ ] Set real bundle id / application id and version.
 - [ ] Run `flutter analyze`, `flutter test`, and manual tests on real Android and iOS devices (folder picking, resume rescan, large vaults).
