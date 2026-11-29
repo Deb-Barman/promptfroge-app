@@ -45,6 +45,10 @@ def patch_manifest():
     if 'android:requestLegacyExternalStorage' not in s:
         s = s.replace("<application", '<application\n        android:requestLegacyExternalStorage="true"', 1)
         changed = True
+    # Lets Flutter's PopScope own the back gesture (back = previous screen, double-back on Home to exit).
+    if 'android:enableOnBackInvokedCallback' not in s:
+        s = s.replace("<application", '<application\n        android:enableOnBackInvokedCallback="true"', 1)
+        changed = True
     s2 = re.sub(r'android:label="[^"]*"', f'android:label="{APP_NAME}"', s, count=1)
     if s2 != s:
         s, changed = s2, True
