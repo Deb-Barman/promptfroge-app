@@ -1,24 +1,32 @@
+import 'dart:convert';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../app/shell.dart';
 import '../../core/util.dart';
+import '../../domain/engines/bulk_import.dart';
 import '../../domain/engines/token_estimator.dart';
 import '../../domain/models.dart';
 import '../../state/vault_notifier.dart';
 import '../theme/app_theme.dart';
 import '../widgets/common.dart';
+import '../widgets/json_add_sheet.dart';
 import '../widgets/pf_chrome.dart';
 
 /// "/Role", "/Context" … : text you keep retyping, saved once and expanded from the editor with the `/` command.
 /// (The files still live in the vault's `Snippets/` folder, so existing vaults and backups keep working.)
 
 /// Turns whatever the user typed into a clean trigger: no spaces, exactly one leading slash.
-String normalizeShortcutTrigger(String raw) {
-  var t = raw.trim().replaceAll(RegExp(r'\s+'), '');
-  t = t.replaceAll(RegExp(r'^/+'), '');
-  return t.isEmpty ? '' : '/$t';
-}
+String normalizeShortcutTrigger(String raw) => BulkImporter.normalizeTrigger(raw);
+
+const String _kShortcutExample = '''[
+  { "Trigger": "/Role", "Text": "You are a senior {{role}} with deep expertise in {{domain}}." },
+  { "Trigger": "/Format", "Text": "Answer as: 1. Summary 2. Details 3. Next steps" }
+]
+
+// or simply:
+{ "/Role": "You are a senior {{role}}.", "/Task": "Your task: {{task}}" }''';
 
 class _Starter {
   final String trigger;
@@ -69,7 +77,26 @@ class _ShortcutsScreenState extends ConsumerState<ShortcutsScreen> {
   void _toggle(String id) => setState(() => _sel.contains(id) ? _sel.remove(id) : _sel.add(id));
 
   Future<void> _edit(Snippet? s, {String? seedBody}) async {
-    await showPfSheet<void>(context, title: s == null ? 'New shortcut' : 'Edit shortcut', full: true, builder: (ctx) => _ShortcutForm(shortcut: s, seedBody: seedBody));
+    if (s != null) {
+      await showPfSheet<void>(context, title: 'Edit shortcut', full: true, builder: (ctx) => _ShortcutForm(shortcut: s, seedBody: seedBody));
+      return;
+    }
+    await showJsonAddSheet(
+      context,
+      title: 'New shortcut',
+      manual: _ShortcutForm(seedBody: seedBody),
+      exampleJson: _kShortcutExample,
+      onImport: (raw) async {
+        final vn = ref.read(vaultProvider.notifier);
+        final r = BulkImporter.parseShortcuts(raw, ref.read(vaultProvider).data.snippets.values);
+        for (final sc in r.shortcuts) {
+          await vn.saveSnippet(sc);
+        }
+        final n = r.shortcuts.length;
+        final skipped = r.skippedDuplicates + r.skippedInvalid;
+        return 'Imported $n shortcut${n == 1 ? '' : 's'}${skipped > 0 ? ' · skipped $skipped (already exist or incomplete)' : ''}';
+      },
+    );
   }
 
   Future<void> _bulkDelete() async {
@@ -81,6 +108,13 @@ class _ShortcutsScreenState extends ConsumerState<ShortcutsScreen> {
       await vn.deleteSnippet(id);
     }
     if (mounted) setState(_exitSelect);
+  }
+
+  /// Copies every shortcut as JSON, in the same shape "Paste JSON" accepts, so they can be moved to another vault.
+  Future<void> _exportJson() async {
+    final all = ref.read(vaultProvider).data.snippets.values.toList()..sort((a, b) => a.trigger.toLowerCase().compareTo(b.trigger.toLowerCase()));
+    final json = const JsonEncoder.withIndent('  ').convert([for (final s in all) {'Trigger': s.trigger, 'Text': s.body}]);
+    await copyToClipboard(context, json, message: 'Copied ${all.length} shortcut${all.length == 1 ? '' : 's'} as JSON');
   }
 
   Future<void> _addStarters() async {
@@ -132,6 +166,7 @@ class _ShortcutsScreenState extends ConsumerState<ShortcutsScreen> {
               PfBtn(label: 'New shortcut', icon: Icons.add, primary: true, onPressed: () => _edit(null)),
               if (total > 1) PfBtn(label: 'Select', onPressed: () => setState(() => _selectMode = true)),
               PfIconBtn(icon: Icons.auto_awesome_outlined, tooltip: 'Add starter shortcuts', onPressed: _addStarters),
+              if (total > 0) PfIconBtn(icon: Icons.ios_share, tooltip: 'Copy all as JSON', onPressed: _exportJson),
             ],
           );
 

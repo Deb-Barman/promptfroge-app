@@ -1,14 +1,54 @@
+import 'dart:convert';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../app/shell.dart';
 import '../../core/util.dart';
+import '../../domain/engines/bulk_import.dart';
 import '../../domain/models.dart';
 import '../../state/vault_notifier.dart';
 import '../theme/app_theme.dart';
 import '../widgets/pf_chrome.dart';
 import '../widgets/common.dart';
 import '../widgets/fill_variables.dart';
+import '../widgets/json_add_sheet.dart';
+
+const String _kChainExample = '''[
+  {
+    "Name": "Blog post pipeline",
+    "Description": "Outline, draft, then critique",
+    "Steps": [
+      "Outline a blog post",
+      { "Prompt": "Draft the post", "Note": "Use the outline from step 1" },
+      { "Prompt": "Critique the draft", "Text": "Review this draft and list 5 improvements: {{draft}}" }
+    ]
+  }
+]''';
+
+/// New chain: fill in manually, paste JSON or upload a JSON file. Steps in JSON are prompt titles (or ids);
+/// a step that matches no saved prompt becomes a new prompt so the chain is never left with a hole.
+Future<void> showNewChain(BuildContext context, WidgetRef ref) {
+  return showJsonAddSheet(
+    context,
+    title: 'New chain',
+    manual: const _ChainForm(),
+    exampleJson: _kChainExample,
+    onImport: (raw) async {
+      final vn = ref.read(vaultProvider.notifier);
+      final r = BulkImporter.parseChains(raw, ref.read(vaultProvider).data.prompts);
+      for (final pr in r.newPrompts) {
+        await vn.savePrompt(pr);
+      }
+      for (final c in r.chains) {
+        await vn.saveChain(c);
+      }
+      final n = r.chains.length;
+      final created = r.newPrompts.length;
+      return 'Imported $n chain${n == 1 ? '' : 's'}${created > 0 ? ' · created $created new prompt${created == 1 ? '' : 's'}' : ''}${r.skippedInvalid > 0 ? ' · skipped ${r.skippedInvalid}' : ''}';
+    },
+  );
+}
 
 /// Chains: ordered multi-step workflows made of saved prompts. "Run" walks through the steps
 /// so you can copy each one into your tool of choice (nothing is sent anywhere).
@@ -28,11 +68,11 @@ class ChainsScreen extends ConsumerWidget {
           child: PfPageHeader(
             title: 'Prompt Chains',
             subtitle: 'Plan multi-step workflows — one prompt’s output feeding the next. A planning artifact, not an execution engine: nothing here calls any model.',
-            actions: [PfBtn(label: 'New Chain', icon: Icons.add, primary: true, onPressed: () => showPfSheet<void>(context, title: 'New chain', full: true, builder: (_) => const _ChainForm()))],
+            actions: [PfBtn(label: 'New Chain', icon: Icons.add, primary: true, onPressed: () => showNewChain(context, ref))],
           ),
         ),
         Expanded(child: chains.isEmpty
-          ? EmptyState(actionLabel: 'Create your first chain', onAction: () => showPfSheet<void>(context, title: 'New chain', full: true, builder: (_) => const _ChainForm()), icon: Icons.account_tree_outlined, title: 'No chains yet', body: 'A chain strings saved prompts together as steps — for example outline → draft → critique.')
+          ? EmptyState(actionLabel: 'Create your first chain', onAction: () => showNewChain(context, ref), icon: Icons.account_tree_outlined, title: 'No chains yet', body: 'A chain strings saved prompts together as steps — for example outline → draft → critique.')
           : ListView.separated(
               padding: const EdgeInsets.fromLTRB(16, 0, 16, 28),
               itemCount: chains.length,
@@ -48,12 +88,24 @@ class ChainsScreen extends ConsumerWidget {
                       PopupMenuButton<String>(
                         onSelected: (v) async {
                           if (v == 'edit') await showPfSheet<void>(context, title: 'Edit chain', full: true, builder: (_) => _ChainForm(chain: ch));
+                          if (v == 'json') {
+                            final json = const JsonEncoder.withIndent('  ').convert([
+                              {
+                                'Name': ch.name,
+                                if (ch.description.isNotEmpty) 'Description': ch.description,
+                                'Steps': [
+                                  for (final st in ch.steps) {'Prompt': d.prompts[st.promptId]?.displayTitle ?? 'Missing prompt', if (st.note.isNotEmpty) 'Note': st.note},
+                                ],
+                              }
+                            ]);
+                            await copyToClipboard(context, json, message: 'Chain copied as JSON');
+                          }
                           if (v == 'delete') {
                             final ok = await confirmDialog(context, title: 'Delete chain?', message: 'The chain file is removed. Its prompts are kept.', confirmLabel: 'Delete', destructive: true);
                             if (ok) await ref.read(vaultProvider.notifier).deleteChain(ch.id);
                           }
                         },
-                        itemBuilder: (_) => const [PopupMenuItem(value: 'edit', child: Text('Edit')), PopupMenuItem(value: 'delete', child: Text('Delete'))],
+                        itemBuilder: (_) => const [PopupMenuItem(value: 'edit', child: Text('Edit')), PopupMenuItem(value: 'json', child: Text('Copy as JSON')), PopupMenuItem(value: 'delete', child: Text('Delete'))],
                       ),
                     ]),
                     if (ch.description.isNotEmpty) Text(ch.description, maxLines: 2, overflow: TextOverflow.ellipsis, style: TextStyle(color: p.textSecondary, fontSize: 13)),
@@ -87,6 +139,12 @@ class _ChainRunnerState extends ConsumerState<_ChainRunner> {
     if (chain == null) return const SizedBox(height: 120, child: Center(child: Text('Chain not found')));
     return ListView(shrinkWrap: true, padding: const EdgeInsets.fromLTRB(16, 0, 16, 20), children: [
       if (chain.description.isNotEmpty) Padding(padding: const EdgeInsets.only(bottom: 8), child: Text(chain.description, style: TextStyle(color: p.textSecondary))),
+      Row(children: [
+        Expanded(child: ClipRRect(borderRadius: BorderRadius.circular(4), child: LinearProgressIndicator(value: chain.steps.isEmpty ? 0 : _done.length / chain.steps.length, minHeight: 6, backgroundColor: p.surface3))),
+        const SizedBox(width: 10),
+        Text('${_done.length} of ${chain.steps.length} done', style: TextStyle(color: p.textSecondary, fontSize: 12.5, fontWeight: FontWeight.w600)),
+      ]),
+      const SizedBox(height: 8),
       Text('Work through the steps in order: copy each prompt, run it in your own tool, then tick it off.', style: TextStyle(color: p.textTertiary, fontSize: 12.5)),
       const SizedBox(height: 8),
       for (var i = 0; i < chain.steps.length; i++)

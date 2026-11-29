@@ -4,6 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../app/shell.dart';
 import '../../core/constants.dart';
 import '../../domain/engines/template_engine.dart';
+import '../../domain/engines/importer.dart';
 import '../../domain/models.dart';
 import '../../state/vault_notifier.dart';
 import '../theme/app_theme.dart';
@@ -11,6 +12,18 @@ import '../widgets/pf_chrome.dart';
 import '../widgets/common.dart';
 import '../widgets/fill_variables.dart';
 import '../widgets/groups_ui.dart';
+import '../widgets/json_add_sheet.dart';
+
+const String _kPatternExample = '''[
+  {
+    "Name": "Critique then rewrite",
+    "Category": "Reasoning",
+    "Purpose": "Get a draft reviewed before it is rewritten",
+    "When": "You have a draft that is almost there",
+    "Template": "Critique this text, then rewrite it:\\n{{text}}",
+    "Example": "Critique this text, then rewrite it: ..."
+  }
+]''';
 
 class PatternsScreen extends ConsumerStatefulWidget {
   const PatternsScreen({super.key});
@@ -145,7 +158,22 @@ class _PatternsScreenState extends ConsumerState<PatternsScreen> {
   }
 
   Future<void> _edit(PromptPattern? pat) async {
-    await showPfSheet<void>(context, title: pat == null ? 'New pattern' : 'Edit pattern', full: true, builder: (ctx) => _PatternForm(pattern: pat));
+    if (pat != null) {
+      await showPfSheet<void>(context, title: 'Edit pattern', full: true, builder: (ctx) => _PatternForm(pattern: pat));
+      return;
+    }
+    await showJsonAddSheet(
+      context,
+      title: 'New pattern',
+      manual: const _PatternForm(),
+      exampleJson: _kPatternExample,
+      onImport: (raw) async {
+        final recs = JsonImporter.parse(raw, 'pattern').where((m) => (m['name']?.toString().trim().isNotEmpty ?? false) && (m['template']?.toString().trim().isNotEmpty ?? false)).toList();
+        if (recs.isEmpty) throw Exception('Each pattern needs a "name" and a "template".');
+        final n = await ref.read(vaultProvider.notifier).importRecords(patterns: recs.map(JsonImporter.toPattern).toList());
+        return 'Imported $n pattern${n == 1 ? '' : 's'}';
+      },
+    );
   }
 
   @override
