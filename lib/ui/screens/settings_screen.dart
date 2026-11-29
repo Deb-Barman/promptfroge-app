@@ -68,7 +68,7 @@ class SettingsScreen extends ConsumerWidget {
               Expanded(child: Text(vault.rootPath ?? 'No folder open', style: TextStyle(fontFamily: kMonoFallback.first, fontFamilyFallback: kMonoFallback, fontSize: 12.5))),
             ]),
             const SizedBox(height: 6),
-            Text('${vault.data.prompts.length} prompts · ${vault.data.templates.length} templates · ${vault.data.snippets.length} snippets · ${vault.data.customPatterns.length} patterns · ${vault.data.chains.length} chains',
+            Text('${vault.data.prompts.length} prompts · ${vault.data.templates.length} templates · ${vault.data.snippets.length} shortcuts · ${vault.data.customPatterns.length} patterns · ${vault.data.chains.length} chains',
                 style: TextStyle(color: p.textSecondary, fontSize: 12.5)),
             const SizedBox(height: 10),
             Wrap(spacing: 8, runSpacing: 8, children: [
@@ -156,7 +156,8 @@ class SettingsScreen extends ConsumerWidget {
           ],
           onChanged: (v) => dev.update(ds.copyWith(wordCountWarning: v ?? 0)),
         ),
-        SwitchListTile(contentPadding: EdgeInsets.zero, title: const Text('Suggestions while typing'), subtitle: const Text('Snippets (/), prompts (//), links (@), variables ({{) and phrases learned from your own prompts'), value: ds.suggestionsEnabled, onChanged: (v) => dev.update(ds.copyWith(suggestionsEnabled: v))),
+        SwitchListTile(contentPadding: EdgeInsets.zero, title: const Text('Suggestions while typing'), subtitle: const Text('Shortcuts (/), prompts (//), links (@), variables ({{) and phrases learned from your own prompts'), value: ds.suggestionsEnabled, onChanged: (v) => dev.update(ds.copyWith(suggestionsEnabled: v))),
+        SwitchListTile(contentPadding: EdgeInsets.zero, title: const Text('Suggest after a space'), subtitle: const Text('Offer likely next words and phrases as soon as you type a space'), value: ds.suggestAfterSpace, onChanged: ds.suggestionsEnabled ? (v) => dev.update(ds.copyWith(suggestAfterSpace: v)) : null),
         SwitchListTile(contentPadding: EdgeInsets.zero, title: const Text('Live analyzer score'), subtitle: const Text('Shows the prompt score under the editor as you type'), value: ds.analyzerLive, onChanged: (v) => dev.update(ds.copyWith(analyzerLive: v))),
         dropdown<String>(
           label: 'Autosave',
@@ -225,7 +226,7 @@ class SettingsScreen extends ConsumerWidget {
           ('prompts', 'Prompts', Icons.description_outlined, vault.data.prompts.length),
           ('templates', 'Templates', Icons.article_outlined, vault.data.templates.length),
           ('patterns', 'Custom patterns', Icons.extension_outlined, vault.data.customPatterns.length),
-          ('snippets', 'Snippets', Icons.bolt, vault.data.snippets.length),
+          ('snippets', 'Shortcuts', Icons.bolt, vault.data.snippets.length),
           ('chains', 'Chains', Icons.link, vault.data.chains.length),
           ('groups', 'Groups', Icons.folder_special_outlined, vault.data.groups.length),
           ('structures', 'Saved builder structures', Icons.dashboard_customize_outlined, vault.data.builderStructures.length),
@@ -252,7 +253,7 @@ class SettingsScreen extends ConsumerWidget {
           title: Text('Clear everything', style: TextStyle(color: p.red, fontWeight: FontWeight.w700)),
           subtitle: const Text('All of the above plus Learn progress. Settings and the folder itself stay.'),
           onTap: () async {
-            final ok = await confirmDialog(context, title: 'Clear everything?', message: 'All prompts, templates, patterns, snippets, chains, groups, saved structures, searches and history are deleted from your vault folder.', confirmLabel: 'Delete all', destructive: true);
+            final ok = await confirmDialog(context, title: 'Clear everything?', message: 'All prompts, templates, patterns, shortcuts, chains, groups, saved structures, searches and history are deleted from your vault folder.', confirmLabel: 'Delete all', destructive: true);
             if (!ok) return;
             final n = await vn.clearEverything();
             if (context.mounted) toast(context, 'Cleared $n items');
