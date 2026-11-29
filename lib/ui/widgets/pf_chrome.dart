@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../app/app_drawer.dart';
+import '../../app/nav_history.dart';
 import '../../state/brain_provider.dart';
 import '../../state/device_settings.dart';
 import '../../state/vault_notifier.dart';
@@ -38,6 +39,7 @@ const Map<String, String> kViewLabels = {
   '/library': 'Library',
   '/compare': 'Compare',
   '/templates': 'Templates',
+  '/shortcuts': 'Shortcuts',
   '/patterns': 'Patterns',
   '/chains': 'Chains',
   '/history': 'History',
@@ -62,8 +64,24 @@ class PfChrome extends ConsumerStatefulWidget {
 
 class _PfChromeState extends ConsumerState<PfChrome> {
   final GlobalKey<ScaffoldState> _key = GlobalKey<ScaffoldState>();
+  final BackCoordinator _back = BackCoordinator();
 
   void _openDrawer() => _key.currentState?.openDrawer();
+
+  /// Android back / swipe-back: walks back through visited screens instead of closing the app.
+  void _onBack(bool didPop, Object? _) {
+    if (didPop) return;
+    _back.onBack(
+      context,
+      currentPath: widget.currentPath,
+      scaffold: _key.currentState,
+      exitZen: () {
+        if (!ref.read(zenModeProvider)) return false;
+        ref.read(zenModeProvider.notifier).state = false;
+        return true;
+      },
+    );
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -71,20 +89,23 @@ class _PfChromeState extends ConsumerState<PfChrome> {
     final zen = ref.watch(zenModeProvider);
     final kb = MediaQuery.of(context).viewInsets.bottom > 0;
     final page = PfChromeScope(openDrawer: _openDrawer, child: widget.child);
+    final Widget scaffold;
     if (zen) {
-      return Scaffold(key: _key, resizeToAvoidBottomInset: false, backgroundColor: p.bg, body: page);
+      scaffold = Scaffold(key: _key, resizeToAvoidBottomInset: false, backgroundColor: p.bg, body: page);
+    } else {
+      scaffold = Scaffold(
+        key: _key,
+        backgroundColor: p.bg,
+        resizeToAvoidBottomInset: false,
+        drawer: AppDrawer(currentPath: widget.currentPath),
+        body: Column(children: [
+          PfTopBar(onMenu: _openDrawer),
+          Expanded(child: MediaQuery.removePadding(context: context, removeTop: true, removeBottom: !kb, child: page)),
+          if (!kb) PfStatusBar(path: widget.currentPath),
+        ]),
+      );
     }
-    return Scaffold(
-      key: _key,
-      backgroundColor: p.bg,
-      resizeToAvoidBottomInset: false,
-      drawer: AppDrawer(currentPath: widget.currentPath),
-      body: Column(children: [
-        PfTopBar(onMenu: _openDrawer),
-        Expanded(child: MediaQuery.removePadding(context: context, removeTop: true, removeBottom: !kb, child: page)),
-        if (!kb) PfStatusBar(path: widget.currentPath),
-      ]),
-    );
+    return PopScope(canPop: false, onPopInvokedWithResult: _onBack, child: scaffold);
   }
 }
 

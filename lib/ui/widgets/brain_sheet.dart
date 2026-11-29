@@ -27,7 +27,7 @@ class BrainPanel extends ConsumerWidget {
     BrainSource.prompt: 'Prompts',
     BrainSource.template: 'Templates',
     BrainSource.pattern: 'Patterns',
-    BrainSource.snippet: 'Snippets',
+    BrainSource.snippet: 'Shortcuts',
     BrainSource.chain: 'Chains',
   };
 
