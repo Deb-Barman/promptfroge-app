@@ -268,6 +268,17 @@ class VaultNotifier extends Notifier<VaultState> {
 
   Future<void> deleteVersion(String promptId, int versionNum) => _r.removeVersion(promptId, versionNum);
 
+  /// Edits the note of one saved version ("Before the big rewrite").
+  Future<void> updateVersionNote(String promptId, int versionNum, String note) async {
+    for (final v in await _r.listVersions(promptId)) {
+      if (v.versionNum == versionNum) {
+        v.note = note.trim();
+        await _r.writeVersion(v);
+        return;
+      }
+    }
+  }
+
   // -------------------------------------------------------------- templates
 
   Future<Template> saveTemplate(Template t) async {
