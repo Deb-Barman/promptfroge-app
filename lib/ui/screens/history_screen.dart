@@ -4,6 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../app/nav_history.dart';
 import '../../app/shell.dart';
 import '../../core/util.dart';
+import '../../data/vault/vault_repository.dart' show VaultData;
 import '../../domain/engines/analyzer.dart';
 import '../../domain/models.dart';
 import '../../state/vault_notifier.dart';
