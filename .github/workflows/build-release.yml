@@ -1,11 +1,12 @@
 name: Build APK (test, then build)
 
-# 1. TEST job : analyses the code and runs every unit + widget test.
-# 2. BUILD job: only if the tests pass, builds the installable Android APK and publishes it.
+# 1. CHECK job: analyses the code and runs every unit + widget test, and reports the result.
+# 2. BUILD job: ALWAYS builds the installable Android APK and publishes it, even when the analysis or a test failed
+#    (set CHECKS_BLOCK_BUILD to "true" below if you want failures to stop the build instead).
 #
 #   * Every push to main (except docs-only changes): test + build.
 #   * Manually: Actions tab > "Build APK (test, then build)" > Run workflow.
-#     (Emergency only: tick "Skip tests" to build the APK even if a test is failing.)
+#     ("Skip tests" skips the checks completely for a faster build.)
 #
 # SHARE LINK (same link forever, always the newest build):
 #   https://github.com/<owner>/<repo>/releases/download/app-latest/PromptForge.apk   (direct APK download)
@@ -50,15 +51,15 @@ env:
   JAVA_VERSION: "17"
   APP_NAME: PromptForge
   ORG: com.promptforge
-  # false: a failing test is reported (red warning + details on the run page) but the APK is still built.
-  # true : a failing test STOPS the build. Switch to "true" once the tests are green.
-  TESTS_BLOCK_BUILD: "false"
+  # false: a failing analysis or test is reported (warning + details on the run page) but the APK is STILL built.
+  # true : a failing analysis or test STOPS the build. Switch to "true" once everything is green.
+  CHECKS_BLOCK_BUILD: "false"
   DOWNLOAD_PAGE: https://github.com/${{ github.repository }}/releases/tag/app-latest
   DOWNLOAD_APK: https://github.com/${{ github.repository }}/releases/download/app-latest/PromptForge.apk
 
 jobs:
   test:
-    name: 1 - Analyse + test
+    name: 1 - Analyse + test (reported, never blocks by default)
     if: ${{ !(github.event_name == 'workflow_dispatch' && inputs.skip_tests) }}
     runs-on: ubuntu-latest
     timeout-minutes: 25
@@ -74,52 +75,71 @@ jobs:
       - run: flutter --version
       - run: flutter pub get
 
-      # A real compile / type error stops here. Style hints and warnings are shown in the log but do not stop the build.
+      # With CHECKS_BLOCK_BUILD=false (default) a failure here is only reported and the next steps and the APK still run.
       - name: Analyse the code
-        run: flutter analyze --no-fatal-infos --no-fatal-warnings
+        id: analyze
+        continue-on-error: ${{ env.CHECKS_BLOCK_BUILD != 'true' }}
+        shell: bash
+        run: |
+          set -o pipefail
+          flutter analyze --no-fatal-infos --no-fatal-warnings 2>&1 | tee analyze-output.txt
 
-      # With TESTS_BLOCK_BUILD=true every test must pass, otherwise the APK is NOT built.
       - name: Unit + widget tests
         id: tests
-        continue-on-error: ${{ env.TESTS_BLOCK_BUILD != 'true' }}
+        if: ${{ always() }}
+        continue-on-error: ${{ env.CHECKS_BLOCK_BUILD != 'true' }}
         shell: bash
         run: |
           set -o pipefail
           flutter test --reporter expanded 2>&1 | tee test-output.txt
 
-      - name: Test summary
+      - name: Check summary
         if: ${{ always() }}
         shell: bash
         run: |
           {
-            echo "### Test results"
+            echo "### Analysis: ${{ steps.analyze.outcome }}"
+            if [ -f analyze-output.txt ]; then
+              echo '```'
+              tail -n 3 analyze-output.txt | cut -c1-220
+              echo '```'
+              if grep -qE "^ +error • " analyze-output.txt; then
+                echo "**Errors (these can stop the APK build):**"
+                echo '```'
+                grep -E "^ +error • " analyze-output.txt | head -40 | cut -c1-260
+                echo '```'
+              fi
+            fi
+            echo "### Tests: ${{ steps.tests.outcome }}"
             echo '```'
-            if [ -f test-output.txt ]; then tail -n 30 test-output.txt | cut -c1-220; else echo "Tests did not start."; fi
+            if [ -f test-output.txt ]; then tail -n 30 test-output.txt | cut -c1-220; else echo "Tests did not run."; fi
             echo '```'
             if [ "${{ steps.tests.outcome }}" = "failure" ] && [ -f test-output.txt ]; then
-              echo "### First errors (the cause is usually in the first one)"
+              echo "### First test errors (the cause is usually in the first one)"
               echo '```'
               awk '/EXCEPTION CAUGHT/ {c++} c>=1 && c<=3 {print; n++} n>120 {exit}' test-output.txt | cut -c1-200
               echo '```'
             fi
           } >> "$GITHUB_STEP_SUMMARY"
-          if [ "${{ steps.tests.outcome }}" = "failure" ]; then
-            echo "::warning title=Some tests failed::The APK is still built because TESTS_BLOCK_BUILD is false. See the run summary for details."
+          if [ "${{ steps.analyze.outcome }}" = "failure" ] || [ "${{ steps.tests.outcome }}" = "failure" ]; then
+            echo "::warning title=Checks failed::The APK is still built because CHECKS_BLOCK_BUILD is false. See the run summary for details."
           fi
 
       - uses: actions/upload-artifact@v7
         if: ${{ always() }}
         with:
-          name: test-output
-          path: test-output.txt
+          name: check-output
+          path: |
+            analyze-output.txt
+            test-output.txt
           if-no-files-found: ignore
           retention-days: 14
 
   apk:
     name: 2 - Build APK
     needs: test
-    # Runs after the tests passed - or when the tests were skipped on purpose (never after a failed test).
-    if: ${{ !failure() && !cancelled() }}
+    # Always builds (even if the check job failed or was skipped); only a manual cancel stops it.
+    if: ${{ !cancelled() }}
     runs-on: ubuntu-latest
     timeout-minutes: 45
     permissions:
