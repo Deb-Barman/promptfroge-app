@@ -102,6 +102,26 @@ class Exporter {
     return items;
   }
 
+  /// JSON that "Paste JSON" / "Upload JSON file" can read back: one object per item with Title (or Trigger for
+  /// shortcuts), Text and the item's details.
+  static String toJson(List<ExportItem> items) {
+    final out = <Map<String, Object?>>[];
+    for (final it in items) {
+      final m = <String, Object?>{'Kind': it.kindLabel};
+      if (it.kind == 'shortcuts') {
+        m['Trigger'] = it.title;
+      } else {
+        m['Title'] = it.title;
+      }
+      m['Text'] = it.body;
+      it.meta.forEach((k, v) {
+        if (v != null && v.toString().isNotEmpty) m[k] = v;
+      });
+      out.add(m);
+    }
+    return const JsonEncoder.withIndent('  ').convert(out);
+  }
+
   static String toMarkdown(List<ExportItem> items, {String coverNote = ''}) {
     final cover = coverNote.isNotEmpty ? '$coverNote\n\n---\n\n' : '';
     return cover + items.map((it) => '## ${it.title}\n\n*${it.kindLabel} · ${Utils.formatDate(it.updatedAt)}*\n\n${it.body}\n').join('\n---\n\n');

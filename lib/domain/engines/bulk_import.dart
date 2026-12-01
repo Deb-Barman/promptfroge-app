@@ -59,6 +59,26 @@ class BulkImporter {
     return '';
   }
 
+  /// Guesses what a pasted JSON document contains: backup | chain | shortcut | pattern | prompt (null = unknown).
+  static String? sniffKind(String raw) {
+    dynamic data;
+    try {
+      data = jsonDecode(raw);
+    } catch (_) {
+      return null;
+    }
+    if (data is Map && data.isNotEmpty && data.keys.every((k) => k.toString().trim().startsWith('/')) && data.values.every((v) => v is String)) return 'shortcut';
+    final first = data is List ? (data.isEmpty ? null : data.first) : data;
+    if (first is! Map) return null;
+    final keys = first.keys.map((k) => k.toString().trim().toLowerCase().replaceAll(RegExp(r'[\s_-]+'), '')).toSet();
+    if (keys.contains('prompts') || keys.contains('templates') && keys.contains('chains')) return 'backup';
+    if (keys.contains('steps')) return 'chain';
+    if (keys.contains('trigger') || keys.contains('shortcut') || keys.contains('command')) return 'shortcut';
+    if (keys.contains('purpose') || keys.contains('when') || keys.contains('whentouse') || keys.contains('example')) return 'pattern';
+    if (keys.any(const {'prompt', 'body', 'text', 'content', 'title', 'name'}.contains)) return 'prompt';
+    return null;
+  }
+
   static const _shortcutKeys = {'trigger', 'name', 'shortcut', 'command', 'body', 'text', 'prompt', 'content', 'expansion'};
 
   /// Accepts `[ {"Trigger": "/Role", "Text": "…"} ]`, one such object, or a plain `{ "/Role": "…", "/Task": "…" }` map.
