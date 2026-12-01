@@ -68,7 +68,11 @@ void main() {
     await _pumpApp(tester, c);
     await _goTo(tester, 'Library');
     expect(find.text('Quarterly review'), findsOneWidget);
+    // Tapping a card now shows a read-only preview; "Open in editor" is a deliberate second step.
     await tester.tap(find.text('Quarterly review'));
+    await tester.pumpAndSettle();
+    expect(find.text('Open in editor'), findsOneWidget);
+    await tester.tap(find.text('Open in editor'));
     await tester.pumpAndSettle();
     expect(find.text('Summarize Q3 results.'), findsWidgets);
   });
