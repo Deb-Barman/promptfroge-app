@@ -38,6 +38,9 @@ class DeviceSettings {
   /// Also offer next-word / phrase suggestions right after a space (like the web editor), not only while a word is half typed.
   final bool suggestAfterSpace;
 
+  /// When the last full backup was created (ms since epoch, 0 = never). Drives the backup reminder.
+  final int lastBackupAt;
+
   /// Re-run the analyzer live while typing (off: only when you open the Analyze tab).
   final bool analyzerLive;
 
@@ -59,6 +62,7 @@ class DeviceSettings {
     this.wordCountWarning = 0,
     this.suggestionsEnabled = true,
     this.suggestAfterSpace = true,
+    this.lastBackupAt = 0,
     this.analyzerLive = true,
     this.onboardingSeen = false,
   });
@@ -78,6 +82,7 @@ class DeviceSettings {
     int? wordCountWarning,
     bool? suggestionsEnabled,
     bool? suggestAfterSpace,
+    int? lastBackupAt,
     bool? analyzerLive,
     bool? onboardingSeen,
   }) =>
@@ -96,6 +101,7 @@ class DeviceSettings {
         wordCountWarning: wordCountWarning ?? this.wordCountWarning,
         suggestionsEnabled: suggestionsEnabled ?? this.suggestionsEnabled,
         suggestAfterSpace: suggestAfterSpace ?? this.suggestAfterSpace,
+        lastBackupAt: lastBackupAt ?? this.lastBackupAt,
         analyzerLive: analyzerLive ?? this.analyzerLive,
         onboardingSeen: onboardingSeen ?? this.onboardingSeen,
       );
@@ -125,6 +131,7 @@ class DeviceSettingsNotifier extends Notifier<DeviceSettings> {
       wordCountWarning: _prefs.getInt('wordCountWarning') ?? 0,
       suggestionsEnabled: _prefs.getBool('suggestionsEnabled') ?? true,
       suggestAfterSpace: _prefs.getBool('suggestAfterSpace') ?? true,
+      lastBackupAt: _prefs.getInt('lastBackupAt') ?? 0,
       analyzerLive: _prefs.getBool('analyzerLive') ?? true,
       onboardingSeen: _prefs.getBool('onboardingSeen') ?? false,
     );
@@ -146,6 +153,7 @@ class DeviceSettingsNotifier extends Notifier<DeviceSettings> {
     _prefs.setInt('wordCountWarning', s.wordCountWarning);
     _prefs.setBool('suggestionsEnabled', s.suggestionsEnabled);
     _prefs.setBool('suggestAfterSpace', s.suggestAfterSpace);
+    _prefs.setInt('lastBackupAt', s.lastBackupAt);
     _prefs.setBool('analyzerLive', s.analyzerLive);
     _prefs.setBool('onboardingSeen', s.onboardingSeen);
   }
