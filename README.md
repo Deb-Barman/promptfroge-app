@@ -32,12 +32,15 @@ and the tools to turn good prompts into reusable building blocks. Everything liv
 | **Model & token cost** | Switch between Claude, GPT, Gemini, Llama and your own models from the editor. Exact GPT-4-class token counts, context-window bar, cost per call and per month. |
 | **History & Versions** | Snapshots with notes, score per version, compare any two versions, restore, keep-latest clean-up, export history as Markdown. |
 | **Patterns** | 15 built-in prompt patterns plus your own (Role, Few-Shot, Chain-of-Thought, Structured Output …). |
-| **Chains** | Plan multi-step workflows (outline → draft → critique) and walk through them step by step. |
+| **Chains** | Plan multi-step workflows (outline → draft → critique): search, sort, duplicate, token estimates, run step by step with `{{previous_output}}` hand-over. |
 | **Templates & Builder** | `{{variable}}` templates filled through a form, and a block-based prompt builder with editable structures. |
 | **Library** | Categories, tags, groups, favourites, pinning, archive, saved searches, bulk actions, per-page control. |
 | **Graph** | An Obsidian-style graph of your prompts and the `[[links]]` between them. |
 | **Analytics & Compare** | Writing stats, score trends and side-by-side prompt comparison. |
-| **Backup & import** | Full JSON backup and restore, plus **Paste JSON** and **Upload JSON file** everywhere you add things. |
+| **Search by date** | Find everything created or changed on a day or range: presets, 30-day activity strip, created/changed basis, text filter, copy as Markdown. |
+| **Prompt preview** | Tap a Library card to read the full prompt (variables highlighted, score, tokens, read time) before deciding to edit. |
+| **Backup & import** | Backup-health reminder, JSON/MD/TXT/CSV/HTML export (or copy), **Smart import** that detects what you pasted, previews it and skips duplicates. |
+| **Starter chains** | One-tap chains (article, research plan, feature build, prompt refinement) that create their prompts for you. |
 
 ## Add things three ways
 
