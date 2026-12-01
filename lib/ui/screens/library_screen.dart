@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -20,6 +22,7 @@ import '../widgets/groups_ui.dart';
 import '../new_prompt_dialog.dart';
 import '../widgets/pf_chrome.dart';
 import '../widgets/prompt_card.dart';
+import '../widgets/prompt_preview.dart';
 import '../../data/vault/vault_repository.dart' show VaultData;
 
 class LibraryScreen extends ConsumerStatefulWidget {
@@ -53,6 +56,7 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen> {
   }
 
   late final BackInterceptor _backFn = _onBackIntercept;
+  Timer? _searchDebounce;
 
   @override
   void initState() {
@@ -70,6 +74,7 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen> {
   @override
   void dispose() {
     BackInterceptors.remove(_backFn);
+    _searchDebounce?.cancel();
     _scroll.dispose();
     _search.dispose();
     super.dispose();
@@ -446,7 +451,13 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen> {
               child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                 header,
                 Row(children: [
-                  Expanded(child: SearchField(controller: _search, hint: 'Search library…', onChanged: (v) => setState(() => _query = v))),
+                  Expanded(child: SearchField(controller: _search, hint: 'Search library…', onChanged: (v) {
+                    // Wait for a short pause in typing so a big library is not re-filtered on every keystroke.
+                    _searchDebounce?.cancel();
+                    _searchDebounce = Timer(const Duration(milliseconds: 180), () {
+                      if (mounted) setState(() => _query = v);
+                    });
+                  })),
                   const SizedBox(width: 8),
                   Badge(
                     isLabelVisible: activeFilterCount > 0,
@@ -585,7 +596,7 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen> {
                     prompt: x,
                     selected: _selected.contains(x.id),
                     selectionMode: _selecting,
-                    onTap: () => _selecting ? _toggleSelect(x.id) : openInEditor(context, ref, promptId: x.id),
+                    onTap: () => _selecting ? _toggleSelect(x.id) : showPromptPreview(context, ref, x.id),
                     onLongPress: () {
                       setState(() => _selectMode = true);
                       _toggleSelect(x.id);
