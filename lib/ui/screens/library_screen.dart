@@ -23,6 +23,7 @@ import '../new_prompt_dialog.dart';
 import '../widgets/pf_chrome.dart';
 import '../widgets/prompt_card.dart';
 import '../widgets/prompt_preview.dart';
+import '../widgets/vault_safety.dart';
 import '../../data/vault/vault_repository.dart' show VaultData;
 
 class LibraryScreen extends ConsumerStatefulWidget {
@@ -473,11 +474,13 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen> {
                       if (v == 'searches') _savedSearches();
                       if (v == 'dupes') _duplicates();
                       if (v == 'search') showSearchSheet(context, ref);
+                      if (v == 'trash') showTrashSheet(context);
                     },
                     itemBuilder: (_) => const [
                       PopupMenuItem(value: 'search', child: Text('Search everything')),
                       PopupMenuItem(value: 'searches', child: Text('Saved searches')),
                       PopupMenuItem(value: 'dupes', child: Text('Find duplicates')),
+                      PopupMenuItem(value: 'trash', child: Text('Trash')),
                     ],
                     child: Container(
                       width: 40,

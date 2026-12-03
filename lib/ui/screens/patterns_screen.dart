@@ -13,6 +13,7 @@ import '../widgets/common.dart';
 import '../widgets/fill_variables.dart';
 import '../widgets/groups_ui.dart';
 import '../widgets/json_add_sheet.dart';
+import '../widgets/pf_dialog.dart';
 
 const String _kPatternExample = '''[
   {
@@ -159,7 +160,7 @@ class _PatternsScreenState extends ConsumerState<PatternsScreen> {
 
   Future<void> _edit(PromptPattern? pat) async {
     if (pat != null) {
-      await showPfSheet<void>(context, title: 'Edit pattern', full: true, builder: (ctx) => _PatternForm(pattern: pat));
+      await showPfBoxDialog<void>(context, title: 'Edit pattern', child: _PatternForm(pattern: pat));
       return;
     }
     await showJsonAddSheet(
@@ -322,7 +323,7 @@ class _PatternForm extends ConsumerStatefulWidget {
 
 class _PatternFormState extends ConsumerState<_PatternForm> {
   late final _name = TextEditingController(text: widget.pattern?.name ?? '');
-  late final _category = TextEditingController(text: widget.pattern?.category ?? 'Custom');
+  late String _category = (widget.pattern?.category ?? '').trim().isEmpty ? 'Custom' : widget.pattern!.category;
   late final _purpose = TextEditingController(text: widget.pattern?.purpose ?? '');
   late final _when = TextEditingController(text: widget.pattern?.when ?? '');
   late final _template = TextEditingController(text: widget.pattern?.template ?? '');
@@ -330,7 +331,7 @@ class _PatternFormState extends ConsumerState<_PatternForm> {
 
   @override
   void dispose() {
-    for (final c in [_name, _category, _purpose, _when, _template, _example]) {
+    for (final c in [_name, _purpose, _when, _template, _example]) {
       c.dispose();
     }
     super.dispose();
@@ -344,7 +345,7 @@ class _PatternFormState extends ConsumerState<_PatternForm> {
     final base = widget.pattern?.clone() ?? PromptPattern();
     base
       ..name = _name.text.trim()
-      ..category = _category.text.trim().isEmpty ? 'Custom' : _category.text.trim()
+      ..category = _category
       ..purpose = _purpose.text.trim()
       ..when = _when.text.trim()
       ..template = _template.text
@@ -357,24 +358,33 @@ class _PatternFormState extends ConsumerState<_PatternForm> {
 
   @override
   Widget build(BuildContext context) {
-    Widget f(String label, TextEditingController c, {int min = 1, int max = 1, bool mono = false}) => Padding(
-          padding: const EdgeInsets.only(bottom: 12),
-          child: TextField(
+    Widget f(String label, TextEditingController c, {String? hint, String? hintLabel, int min = 1, int max = 1, bool mono = false, bool autofocus = false}) =>
+        Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          PfFieldLabel(label, hint: hintLabel),
+          TextField(
             controller: c,
+            autofocus: autofocus,
             minLines: min,
             maxLines: max,
+            textCapitalization: mono ? TextCapitalization.none : TextCapitalization.sentences,
             style: mono ? TextStyle(fontFamily: kMonoFallback.first, fontFamilyFallback: kMonoFallback, fontSize: 13) : null,
-            decoration: InputDecoration(labelText: label, alignLabelWithHint: true),
+            decoration: InputDecoration(hintText: hint),
           ),
-        );
-    return ListView(shrinkWrap: true, padding: const EdgeInsets.fromLTRB(16, 0, 16, 20), children: [
-      f('Name', _name),
-      f('Category', _category),
-      f('Purpose', _purpose, min: 2, max: 4),
-      f('When to use', _when, min: 2, max: 4),
-      f('Template (use {{variables}})', _template, min: 6, max: 14, mono: true),
-      f('Example', _example, min: 3, max: 10, mono: true),
-      FilledButton(onPressed: _save, child: const Text('Save pattern')),
-    ]);
+        ]);
+    final cats = <String>['Custom', 'Foundational', 'Formatting', 'Reasoning', 'Task-type'];
+    if (!cats.contains(_category)) cats.add(_category);
+    return PfFormBody(
+      primaryLabel: 'Save pattern',
+      onPrimary: _save,
+      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        f('Name', _name, hint: 'e.g. Chain of thought', autofocus: widget.pattern == null),
+        const PfFieldLabel('Category'),
+        PfSelect<String>(value: _category, options: [for (final c in cats) MapEntry(c, c)], onChanged: (v) => setState(() => _category = v)),
+        f('Purpose', _purpose, hint: 'What this pattern does for the model', min: 2, max: 4),
+        f('When to use', _when, hint: 'The situations where it helps', min: 2, max: 4),
+        f('Template', _template, hintLabel: 'use {{variables}}', hint: 'The reusable prompt text…', min: 6, max: 14, mono: true),
+        f('Example', _example, hintLabel: 'optional', hint: 'A filled-in example', min: 3, max: 10, mono: true),
+      ]),
+    );
   }
 }
