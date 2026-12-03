@@ -7,9 +7,11 @@ import 'package:flutter/services.dart';
 
 import '../theme/app_theme.dart';
 import 'common.dart';
+import 'pf_dialog.dart';
 
 /// The "New Prompt" style add flow, reusable for any kind of item: **Fill in manually**, **Paste JSON** or
-/// **Upload a JSON file**. [manual] is the item's own form (it saves and closes the sheet itself);
+/// **Upload a JSON file**, shown in the same box dialog as New Prompt. [manual] is the item's own form (build it with
+/// [PfFormBody]; it saves and closes the dialog itself);
 /// [onImport] receives the JSON text and returns the message to show (for example "Imported 3 chains").
 /// Throw from [onImport] to show an error under the box.
 Future<void> showJsonAddSheet(
@@ -21,11 +23,10 @@ Future<void> showJsonAddSheet(
   String manualLabel = 'Fill in\nmanually',
 }) {
   final outer = context;
-  return showPfSheet<void>(
+  return showPfBoxDialog<void>(
     context,
     title: title,
-    full: true,
-    builder: (ctx) => _JsonAddBody(manual: manual, exampleJson: exampleJson, onImport: onImport, outer: outer, manualLabel: manualLabel),
+    child: _JsonAddBody(manual: manual, exampleJson: exampleJson, onImport: onImport, outer: outer, manualLabel: manualLabel),
   );
 }
 
@@ -151,55 +152,59 @@ class _JsonAddBodyState extends State<_JsonAddBody> {
     if (_tab == 0) {
       content = widget.manual;
     } else if (_tab == 1) {
-      content = ListView(shrinkWrap: true, padding: const EdgeInsets.fromLTRB(20, 14, 20, 20), children: [
-        Row(children: [
-          Expanded(child: Text('Paste JSON', style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.w600, color: p.textSecondary))),
-          TextButton.icon(icon: const Icon(Icons.content_paste, size: 16), label: const Text('Paste'), onPressed: _pasteFromClipboard),
-        ]),
-        TextField(
-          controller: _paste,
-          minLines: 8,
-          maxLines: 12,
-          autocorrect: false,
-          enableSuggestions: false,
-          style: TextStyle(fontFamily: kMonoFallback.first, fontFamilyFallback: kMonoFallback, fontSize: 13),
-          decoration: const InputDecoration(hintText: 'Paste a JSON object or array here…'),
-        ),
-        _example(p),
-        _error_(p),
-        const SizedBox(height: 14),
-        FilledButton(onPressed: _busy ? null : () => _import(_paste.text), child: Text(_busy ? 'Importing…' : 'Import')),
-      ]);
-    } else {
-      content = ListView(shrinkWrap: true, padding: const EdgeInsets.fromLTRB(20, 14, 20, 20), children: [
-        Padding(padding: const EdgeInsets.only(bottom: 8), child: Text('Upload a .json file', style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.w600, color: p.textSecondary))),
-        InkWell(
-          onTap: _pickFile,
-          borderRadius: BorderRadius.circular(8),
-          child: Container(
-            width: double.infinity,
-            padding: const EdgeInsets.all(10),
-            decoration: BoxDecoration(color: p.surface, borderRadius: BorderRadius.circular(8), border: Border.all(color: p.border)),
-            child: Row(children: [
-              Container(
-                padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
-                decoration: BoxDecoration(color: p.surface3, borderRadius: BorderRadius.circular(6), border: Border.all(color: p.border)),
-                child: const Text('Choose File', style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600)),
-              ),
-              const SizedBox(width: 10),
-              Expanded(child: Text(_fileName ?? 'No file chosen', maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 13.5, color: _fileName == null ? p.textTertiary : p.text))),
-            ]),
+      content = PfFormBody(
+        primaryLabel: _busy ? 'Importing…' : 'Import',
+        onPrimary: _busy ? null : () => _import(_paste.text),
+        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Row(children: [
+            const Expanded(child: PfFieldLabel('Paste JSON')),
+            TextButton.icon(icon: const Icon(Icons.content_paste, size: 16), label: const Text('Paste'), onPressed: _pasteFromClipboard),
+          ]),
+          TextField(
+            controller: _paste,
+            minLines: 8,
+            maxLines: 12,
+            autocorrect: false,
+            enableSuggestions: false,
+            style: TextStyle(fontFamily: kMonoFallback.first, fontFamilyFallback: kMonoFallback, fontSize: 13),
+            decoration: const InputDecoration(hintText: 'Paste a JSON object or array here…'),
           ),
-        ),
-        _example(p),
-        _error_(p),
-        const SizedBox(height: 14),
-        FilledButton(onPressed: _busy || _fileText == null ? null : () => _import(_fileText!), child: Text(_busy ? 'Importing…' : 'Import')),
-      ]);
+          _example(p),
+          _error_(p),
+        ]),
+      );
+    } else {
+      content = PfFormBody(
+        primaryLabel: _busy ? 'Importing…' : 'Import',
+        onPrimary: _busy || _fileText == null ? null : () => _import(_fileText!),
+        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          const PfFieldLabel('Upload a .json file'),
+          InkWell(
+            onTap: _pickFile,
+            borderRadius: BorderRadius.circular(8),
+            child: Container(
+              width: double.infinity,
+              padding: const EdgeInsets.all(10),
+              decoration: BoxDecoration(color: p.surface, borderRadius: BorderRadius.circular(8), border: Border.all(color: p.border)),
+              child: Row(children: [
+                Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+                  decoration: BoxDecoration(color: p.surface3, borderRadius: BorderRadius.circular(6), border: Border.all(color: p.border)),
+                  child: const Text('Choose File', style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600)),
+                ),
+                const SizedBox(width: 10),
+                Expanded(child: Text(_fileName ?? 'No file chosen', maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 13.5, color: _fileName == null ? p.textTertiary : p.text))),
+              ]),
+            ),
+          ),
+          _example(p),
+          _error_(p),
+        ]),
+      );
     }
     return Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
       Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 20),
+        padding: const EdgeInsets.fromLTRB(24, 10, 24, 0),
         child: Row(children: [_tabBtn(p, 0, widget.manualLabel), _tabBtn(p, 1, 'Paste\nJSON'), _tabBtn(p, 2, 'Upload JSON\nfile')]),
       ),
       Divider(height: 1, color: p.borderSubtle),
