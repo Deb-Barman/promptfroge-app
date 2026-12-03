@@ -1,7 +1,13 @@
+import 'dart:async';
+import 'dart:math' as math;
+
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../core/async_queue.dart';
 import '../core/util.dart';
 import '../data/vault/vault_fs.dart';
+import '../data/vault/safety_backup.dart';
+import '../data/vault/vault_copy.dart';
 import '../data/vault/vault_location.dart';
 import '../data/vault/vault_repository.dart';
 import '../domain/engines/exporter.dart';
@@ -34,6 +40,10 @@ class RestoreSummary {
 /// Single source of truth for everything stored in the vault folder.
 class VaultNotifier extends Notifier<VaultState> {
   VaultRepository? _repo;
+
+  /// Every change to prompts (and the full rescan / restore) goes through this queue, one at a time, so overlapping
+  /// actions can never read a prompt, change it and then overwrite a newer change.
+  final AsyncQueue _q = AsyncQueue();
 
   @override
   VaultState build() => VaultState();
@@ -79,6 +89,8 @@ class VaultNotifier extends Notifier<VaultState> {
       _repo = repo;
       if (remember) await location.savePath(path);
       state = VaultState(status: VaultStatus.ready, data: data, rootPath: path, revision: state.revision + 1);
+      // Never delays opening: removes interrupted-write leftovers and trash older than 30 days.
+      unawaited(repo.maintenance());
     } catch (e) {
       _repo = null;
       state = VaultState(status: VaultStatus.error, rootPath: path, error: e.toString(), revision: state.revision + 1);
@@ -94,12 +106,12 @@ class VaultNotifier extends Notifier<VaultState> {
   }
 
   /// Re-reads the folder (picks up files changed outside the app, like Obsidian does).
-  Future<void> rescan() async {
-    final repo = _repo;
-    if (repo == null) return;
-    final data = await repo.loadAll();
-    _emit(data);
-  }
+  Future<void> rescan() => _q.run(() async {
+        final repo = _repo;
+        if (repo == null) return;
+        final data = await repo.loadAll();
+        _emit(data);
+      });
 
   Future<void> closeVault() async {
     await location.forget();
@@ -121,7 +133,9 @@ class VaultNotifier extends Notifier<VaultState> {
   Prompt? prompt(String id) => _d.prompts[id];
 
   /// Writes the prompt file and returns the stored copy. [touch] updates `updatedAt`.
-  Future<Prompt> savePrompt(Prompt p, {bool touch = true}) async {
+  Future<Prompt> savePrompt(Prompt p, {bool touch = true}) => _q.run(() => _savePromptNow(p, touch: touch));
+
+  Future<Prompt> _savePromptNow(Prompt p, {bool touch = true}) async {
     final copy = p.clone();
     copy.title = Utils.truncate(copy.title, 200);
     if (touch) copy.updatedAt = Utils.nowMs();
@@ -131,12 +145,38 @@ class VaultNotifier extends Notifier<VaultState> {
     return copy;
   }
 
-  Future<void> deletePrompt(String id) async {
-    await _r.removePrompt(id);
-    final map = Map<String, Prompt>.of(_d.prompts)..remove(id);
-    final groups = _stripFromGroups({id});
+  /// Saves many prompts as one step: one write each, but the app state changes (and screens rebuild) only once.
+  Future<List<Prompt>> savePrompts(Iterable<Prompt> prompts) => _q.run(() async {
+        final map = Map<String, Prompt>.of(_d.prompts);
+        final saved = <Prompt>[];
+        try {
+          for (final p in prompts) {
+            final copy = p.clone();
+            copy.title = Utils.truncate(copy.title, 200);
+            copy.updatedAt = Utils.nowMs();
+            await _r.writePrompt(copy);
+            map[copy.id] = copy;
+            saved.add(copy);
+          }
+        } finally {
+          if (saved.isNotEmpty) _emit(_d.copyWith(prompts: map));
+        }
+        return saved;
+      });
+
+  /// Moves prompts (with their version history) to the Trash. Restore them from there.
+  Future<void> deletePrompt(String id) => _q.run(() => _trashPromptsNow([id]));
+
+  Future<int> _trashPromptsNow(Iterable<String> ids) async {
+    final list = ids.where((id) => _d.prompts.containsKey(id)).toList();
+    if (list.isEmpty) return 0;
+    await _r.trashEntities('prompt', list);
+    final gone = list.toSet();
+    final map = Map<String, Prompt>.of(_d.prompts)..removeWhere((k, _) => gone.contains(k));
+    final groups = _stripFromGroups(gone);
     _emit(_d.copyWith(prompts: map, groups: groups));
     await _r.writeGroups(groups.values);
+    return list.length;
   }
 
   Map<String, Group> _stripFromGroups(Set<String> ids) {
@@ -164,13 +204,30 @@ class VaultNotifier extends Notifier<VaultState> {
     return savePrompt(c);
   }
 
-  Future<void> _mutate(String id, void Function(Prompt p) fn, {bool touch = false}) async {
-    final p = _d.prompts[id];
-    if (p == null) return;
-    final c = p.clone();
-    fn(c);
-    await savePrompt(c, touch: touch);
-  }
+  /// Changes one prompt. The prompt is read when its turn comes, not when the call was made, so a change that landed
+  /// in between (an autosave, another toggle) is never lost.
+  Future<void> _mutate(String id, void Function(Prompt p) fn, {bool touch = false}) => _mutateMany([id], fn, touch: touch);
+
+  /// [_mutate] for many prompts: one queue turn, one state update at the end.
+  Future<void> _mutateMany(Iterable<String> ids, void Function(Prompt p) fn, {bool touch = false}) => _q.run(() async {
+        final map = Map<String, Prompt>.of(_d.prompts);
+        var changed = false;
+        try {
+          for (final id in ids) {
+            final p = map[id];
+            if (p == null) continue;
+            final c = p.clone();
+            fn(c);
+            c.title = Utils.truncate(c.title, 200);
+            if (touch) c.updatedAt = Utils.nowMs();
+            await _r.writePrompt(c);
+            map[id] = c;
+            changed = true;
+          }
+        } finally {
+          if (changed) _emit(_d.copyWith(prompts: map));
+        }
+      });
 
   Future<void> toggleFavorite(String id) => _mutate(id, (p) => p.favorite = !p.favorite);
   Future<void> togglePinned(String id) => _mutate(id, (p) => p.pinned = !p.pinned);
@@ -188,39 +245,21 @@ class VaultNotifier extends Notifier<VaultState> {
         }
       });
 
-  Future<void> bulkSetArchived(Iterable<String> ids, bool v) async {
-    for (final id in ids) {
-      await setArchived(id, v);
-    }
-  }
+  Future<void> bulkSetArchived(Iterable<String> ids, bool v) => _mutateMany(ids, (p) => p.archived = v);
 
-  Future<void> bulkDelete(Iterable<String> ids) async {
-    for (final id in ids.toList()) {
-      await deletePrompt(id);
-    }
-  }
+  Future<void> bulkDelete(Iterable<String> ids) => _q.run(() => _trashPromptsNow(ids));
 
   Future<void> bulkAddTag(Iterable<String> ids, String tag) async {
     final t = tag.trim().replaceFirst('#', '');
     if (t.isEmpty) return;
-    for (final id in ids) {
-      await _mutate(id, (p) {
-        if (!p.tags.contains(t)) p.tags.add(t);
-      });
-    }
+    await _mutateMany(ids, (p) {
+      if (!p.tags.contains(t)) p.tags.add(t);
+    });
   }
 
-  Future<void> bulkSetCategory(Iterable<String> ids, String category) async {
-    for (final id in ids) {
-      await _mutate(id, (p) => p.category = category);
-    }
-  }
+  Future<void> bulkSetCategory(Iterable<String> ids, String category) => _mutateMany(ids, (p) => p.category = category);
 
-  Future<void> bulkSetStatus(Iterable<String> ids, String status) async {
-    for (final id in ids) {
-      await setStatus(id, status);
-    }
-  }
+  Future<void> bulkSetStatus(Iterable<String> ids, String status) => _mutateMany(ids, (p) => p.status = status);
 
   // --------------------------------------------------------------- versions
 
@@ -234,8 +273,7 @@ class VaultNotifier extends Notifier<VaultState> {
     final next = existing.isEmpty ? 1 : existing.last.versionNum + 1;
     final v = PromptVersion(promptId: promptId, versionNum: next, title: p.title, body: p.body, note: note.trim());
     await _r.writeVersion(v);
-    final c = p.clone()..currentVersion = next;
-    await savePrompt(c);
+    await _mutate(promptId, (x) => x.currentVersion = next, touch: true);
     final all = [...existing, v];
     final limit = _d.settings.versionRetention;
     if (limit > 0 && all.length > limit) {
@@ -258,10 +296,11 @@ class VaultNotifier extends Notifier<VaultState> {
     if (versions.isEmpty || versions.last.body != p.body) {
       await createVersion(promptId, note: 'Before restoring v$versionNum');
     }
-    final c = _d.prompts[promptId]!.clone()
-      ..body = v.body
-      ..title = v.title;
-    await savePrompt(c);
+    final restored = v;
+    await _mutate(promptId, (x) {
+      x.body = restored.body;
+      x.title = restored.title;
+    }, touch: true);
     await createVersion(promptId, note: 'Restored from v$versionNum');
     return _d.prompts[promptId];
   }
@@ -289,7 +328,7 @@ class VaultNotifier extends Notifier<VaultState> {
   }
 
   Future<void> deleteTemplate(String id) async {
-    await _r.removeTemplate(id);
+    await _r.trashEntity(id, 'template');
     final groups = _stripFromGroups({id});
     _emit(_d.copyWith(templates: Map<String, Template>.of(_d.templates)..remove(id), groups: groups));
     await _r.writeGroups(groups.values);
@@ -315,7 +354,7 @@ class VaultNotifier extends Notifier<VaultState> {
   }
 
   Future<void> deleteSnippet(String id) async {
-    await _r.removeSnippet(id);
+    await _r.trashEntity(id, 'snippet');
     _emit(_d.copyWith(snippets: Map<String, Snippet>.of(_d.snippets)..remove(id)));
   }
 
@@ -331,7 +370,7 @@ class VaultNotifier extends Notifier<VaultState> {
   }
 
   Future<void> deletePattern(String id) async {
-    await _r.removePattern(id);
+    await _r.trashEntity(id, 'pattern');
     final groups = _stripFromGroups({id});
     _emit(_d.copyWith(customPatterns: Map<String, PromptPattern>.of(_d.customPatterns)..remove(id), groups: groups));
     await _r.writeGroups(groups.values);
@@ -347,7 +386,7 @@ class VaultNotifier extends Notifier<VaultState> {
   }
 
   Future<void> deleteChain(String id) async {
-    await _r.removeChain(id);
+    await _r.trashEntity(id, 'chain');
     _emit(_d.copyWith(chains: Map<String, Chain>.of(_d.chains)..remove(id)));
   }
 
@@ -428,29 +467,37 @@ class VaultNotifier extends Notifier<VaultState> {
         await bulkDelete(ids);
         return ids.length;
       case 'templates':
-        final ids = _d.templates.keys.toList();
-        for (final id in ids) {
-          await deleteTemplate(id);
-        }
-        return ids.length;
+        return _q.run(() async {
+          final ids = _d.templates.keys.toList();
+          await _r.trashEntities('template', ids);
+          final groups = _stripFromGroups(ids.toSet());
+          _emit(_d.copyWith(templates: <String, Template>{}, groups: groups));
+          await _r.writeGroups(groups.values);
+          return ids.length;
+        });
       case 'patterns':
-        final ids = _d.customPatterns.keys.toList();
-        for (final id in ids) {
-          await deletePattern(id);
-        }
-        return ids.length;
+        return _q.run(() async {
+          final ids = _d.customPatterns.keys.toList();
+          await _r.trashEntities('pattern', ids);
+          final groups = _stripFromGroups(ids.toSet());
+          _emit(_d.copyWith(customPatterns: <String, PromptPattern>{}, groups: groups));
+          await _r.writeGroups(groups.values);
+          return ids.length;
+        });
       case 'snippets':
-        final ids = _d.snippets.keys.toList();
-        for (final id in ids) {
-          await deleteSnippet(id);
-        }
-        return ids.length;
+        return _q.run(() async {
+          final ids = _d.snippets.keys.toList();
+          await _r.trashEntities('snippet', ids);
+          _emit(_d.copyWith(snippets: <String, Snippet>{}));
+          return ids.length;
+        });
       case 'chains':
-        final ids = _d.chains.keys.toList();
-        for (final id in ids) {
-          await deleteChain(id);
-        }
-        return ids.length;
+        return _q.run(() async {
+          final ids = _d.chains.keys.toList();
+          await _r.trashEntities('chain', ids);
+          _emit(_d.copyWith(chains: <String, Chain>{}));
+          return ids.length;
+        });
       case 'groups':
         final ids = _d.groups.keys.toList();
         for (final id in ids) {
@@ -499,39 +546,40 @@ class VaultNotifier extends Notifier<VaultState> {
 
   Future<String> exportFullBackup() async {
     final versions = <PromptVersion>[];
-    for (final id in _d.prompts.keys) {
-      versions.addAll(await _r.listVersions(id));
+    for (final list in (await allVersions()).values) {
+      versions.addAll(list);
     }
     return Exporter.fullBackupJson(_d, versions);
   }
 
+  /// Every prompt's saved versions. Read a few prompts at a time, and served from the repository's cache when
+  /// nothing changed, so opening History twice does not read the whole history twice.
   Future<Map<String, List<PromptVersion>>> allVersions() async {
+    final ids = _d.prompts.keys.toList();
     final out = <String, List<PromptVersion>>{};
-    for (final id in _d.prompts.keys) {
-      out[id] = await _r.listVersions(id);
+    const batch = 12;
+    for (var s = 0; s < ids.length; s += batch) {
+      final end = math.min(s + batch, ids.length);
+      final lists = await Future.wait([for (var k = s; k < end; k++) _r.listVersions(ids[k])]);
+      for (var k = 0; k < lists.length; k++) {
+        out[ids[s + k]] = lists[k];
+      }
     }
     return out;
   }
 
   /// Restores a parsed backup into the vault folder as real files.
   /// [replace] deletes all existing prompts, templates, patterns, snippets and chains first.
-  Future<RestoreSummary> restoreBackup(BackupContents c, {required bool replace}) async {
+  Future<RestoreSummary> restoreBackup(BackupContents c, {required bool replace}) => _q.run(() => _restoreBackupNow(c, replace: replace));
+
+  Future<RestoreSummary> _restoreBackupNow(BackupContents c, {required bool replace}) async {
     if (replace) {
-      for (final id in _d.prompts.keys.toList()) {
-        await _r.removePrompt(id);
-      }
-      for (final id in _d.templates.keys.toList()) {
-        await _r.removeTemplate(id);
-      }
-      for (final id in _d.customPatterns.keys.toList()) {
-        await _r.removePattern(id);
-      }
-      for (final id in _d.snippets.keys.toList()) {
-        await _r.removeSnippet(id);
-      }
-      for (final id in _d.chains.keys.toList()) {
-        await _r.removeChain(id);
-      }
+      // Replaced items go to the Trash, so a restore of the wrong backup can still be undone.
+      await _r.trashEntities('prompt', _d.prompts.keys.toList());
+      await _r.trashEntities('template', _d.templates.keys.toList());
+      await _r.trashEntities('pattern', _d.customPatterns.keys.toList());
+      await _r.trashEntities('snippet', _d.snippets.keys.toList());
+      await _r.trashEntities('chain', _d.chains.keys.toList());
     }
     final base = replace ? VaultData(settings: _d.settings) : _d;
     final prompts = Map<String, Prompt>.of(base.prompts);
@@ -607,9 +655,7 @@ class VaultNotifier extends Notifier<VaultState> {
 
   /// Imports parsed JSON records (prompts / templates / patterns) as new files.
   Future<int> importRecords({List<Prompt> prompts = const [], List<Template> templates = const [], List<PromptPattern> patterns = const []}) async {
-    for (final p in prompts) {
-      await savePrompt(p);
-    }
+    if (prompts.isNotEmpty) await savePrompts(prompts);
     for (final t in templates) {
       await saveTemplate(t);
     }
@@ -618,6 +664,56 @@ class VaultNotifier extends Notifier<VaultState> {
     }
     return prompts.length + templates.length + patterns.length;
   }
+
+  // ----------------------------------------------------------- safety nets
+
+  /// Copies the whole vault to [path] (never overwriting files already there) and switches to it. The old folder is
+  /// left as it was, so nothing can be lost by moving.
+  Future<CopyResult> moveVaultTo(String path) async {
+    final from = state.rootPath;
+    if (from == null) throw StateError('No vault is open');
+    if (!await location.isUsable(path)) throw VaultAccessException('Cannot write to "$path".');
+    final result = await copyVaultFiles(from, path);
+    await openVault(path);
+    return result;
+  }
+
+  /// Writes a rolling JSON backup outside the app's storage (Documents/PromptForge Backups) when the device lets the
+  /// app do so. Skipped when switched off, when the vault is empty, or when one was made in the last 6 hours (unless
+  /// [force]). Returns the file written, or null.
+  Future<String?> autoSafetyBackup({bool force = false}) async {
+    try {
+      if (!state.isReady) return null;
+      final loc = location;
+      if (!force) {
+        if (!loc.autoBackupEnabled) return null;
+        if (_d.prompts.isEmpty && _d.templates.isEmpty && _d.snippets.isEmpty) return null;
+        if (Utils.nowMs() - loc.lastAutoBackupMs < 6 * 3600 * 1000) return null;
+      }
+      final dir = await SafetyBackup.findWritableDir();
+      if (dir == null) return null;
+      final path = await SafetyBackup.writeRotating(dir, await exportFullBackup());
+      await loc.markAutoBackup(Utils.nowMs());
+      return path;
+    } catch (_) {
+      return null; // a safety net must never become a crash
+    }
+  }
+
+  // ------------------------------------------------------------------ trash
+
+  Future<List<TrashItem>> trashItems() => _r.listTrash();
+
+  /// Puts a trashed item back and reloads the vault. Returns its title, or null if the entry was incomplete.
+  Future<String?> restoreFromTrash(String entryId) async {
+    final title = await _r.restoreTrash(entryId);
+    if (title != null) await rescan();
+    return title;
+  }
+
+  Future<void> deleteFromTrash(String entryId) => _r.deleteTrash(entryId);
+
+  Future<int> emptyTrash() => _r.emptyTrash();
 }
 
 final vaultProvider = NotifierProvider<VaultNotifier, VaultState>(VaultNotifier.new);
