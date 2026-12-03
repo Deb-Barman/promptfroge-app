@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -33,6 +35,10 @@ class _PromptForgeAppState extends ConsumerState<PromptForgeApp> with WidgetsBin
   void didChangeAppLifecycleState(AppLifecycleState state) {
     if (state == AppLifecycleState.resumed && ref.read(vaultProvider).isReady) {
       ref.read(vaultProvider.notifier).rescan();
+    }
+    if (state == AppLifecycleState.paused && ref.read(vaultProvider).isReady) {
+      // At most every few hours, and only where the device lets us write outside the app (see SafetyBackup).
+      unawaited(ref.read(vaultProvider.notifier).autoSafetyBackup());
     }
   }
 
