@@ -11,7 +11,9 @@ import '../../domain/models.dart';
 import '../../state/vault_notifier.dart';
 import '../theme/app_theme.dart';
 import '../widgets/pf_chrome.dart';
+import '../widgets/color_picker.dart';
 import '../widgets/common.dart';
+import '../widgets/pf_dialog.dart';
 import '../../data/vault/vault_repository.dart' show VaultData;
 
 const List<List<Object>> _customColors = [
@@ -144,31 +146,22 @@ class _BuilderScreenState extends ConsumerState<BuilderScreen> {
 
   Future<void> _addCustom() async {
     final nameCtrl = TextEditingController();
-    var colorIdx = 0;
-    final added = await showDialog<bool>(
-      context: context,
-      builder: (ctx) => StatefulBuilder(
-        builder: (c, setD) => AlertDialog(
-          title: const Text('Add your own section'),
-          content: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
-            TextField(controller: nameCtrl, autofocus: true, maxLength: 60, decoration: const InputDecoration(labelText: 'Section name', hintText: 'e.g. Tone, Persona Backstory, Safety Notes')),
-            const SizedBox(height: 8),
-            Wrap(spacing: 10, children: [
-              for (var i = 0; i < _customColors.length; i++)
-                GestureDetector(
-                  onTap: () => setD(() => colorIdx = i),
-                  child: Container(
-                    width: 26,
-                    height: 26,
-                    decoration: BoxDecoration(color: Color(_customColors[i][1] as int), shape: BoxShape.circle, border: Border.all(color: colorIdx == i ? c.pf.text : Colors.transparent, width: 2)),
-                  ),
-                ),
-            ]),
+    var color = kPfQuickColors.first;
+    final added = await showPfBoxDialog<bool>(
+      context,
+      title: 'Add your own section',
+      maxWidth: 440,
+      child: StatefulBuilder(
+        builder: (c, setD) => PfFormBody(
+          primaryLabel: 'Add section',
+          onPrimary: () => Navigator.pop(c, true),
+          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            const PfFieldLabel('Section name'),
+            TextField(controller: nameCtrl, autofocus: true, maxLength: 60, textCapitalization: TextCapitalization.sentences, decoration: const InputDecoration(hintText: 'e.g. Tone, Persona Backstory, Safety Notes')),
+            const PfFieldLabel('Colour', hint: 'any colour you like', padding: EdgeInsets.only(top: 4, bottom: 8)),
+            PfColorChoice(value: color, onChanged: (v) => setD(() => color = v)),
+            const SizedBox(height: 6),
           ]),
-          actions: [
-            TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancel')),
-            FilledButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('Add section')),
-          ],
         ),
       ),
     );
@@ -179,8 +172,16 @@ class _BuilderScreenState extends ConsumerState<BuilderScreen> {
         if (mounted) toast(context, 'Give the section a name first.');
         return;
       }
-      _addBlock(PromptBlock(type: 'custom_${Utils.uid('')}', label: label, color: _customColors[colorIdx][1] as int));
+      _addBlock(PromptBlock(type: 'custom_${Utils.uid('')}', label: label, color: color));
     }
+  }
+
+  /// Recolour one block on the canvas (any colour; "Reset" goes back to its default).
+  Future<void> _recolor(PromptBlock b) async {
+    final isCustom = b.type.startsWith('custom_');
+    final v = await showPfColorPicker(context, initial: TemplateEngine.blockColor(b), title: 'Section colour', allowReset: !isCustom && b.color != null);
+    if (v == null || !mounted) return;
+    setState(() => b.color = v == kPfColorReset ? null : v);
   }
 
   Future<void> _addBlockSheet() async {
@@ -361,6 +362,12 @@ class _BuilderScreenState extends ConsumerState<BuilderScreen> {
                               Row(children: [
                                 ReorderableDragStartListener(index: i, child: Padding(padding: const EdgeInsets.all(8), child: Icon(Icons.drag_indicator, size: 20, color: p.textTertiary))),
                                 Expanded(child: Text(TemplateEngine.blockLabel(b), style: TextStyle(color: color, fontWeight: FontWeight.w700, fontSize: 13))),
+                                IconButton(
+                                  tooltip: 'Colour',
+                                  visualDensity: VisualDensity.compact,
+                                  icon: Icon(Icons.palette_outlined, size: 18, color: color),
+                                  onPressed: () => _recolor(b),
+                                ),
                                 IconButton(
                                   tooltip: 'Duplicate',
                                   visualDensity: VisualDensity.compact,
@@ -703,6 +710,7 @@ class _NewStructureSheetState extends ConsumerState<_NewStructureSheet> {
   final _json = TextEditingController();
   bool _paste = false;
   final List<PromptBlock> _picked = []; // ordered
+  int _newColor = kPfQuickColors.first;
 
   @override
   void initState() {
@@ -737,7 +745,7 @@ class _NewStructureSheetState extends ConsumerState<_NewStructureSheet> {
       return;
     }
     setState(() {
-      _picked.add(PromptBlock(type: 'custom_${Utils.uid('')}', label: label, color: _customColors[0][1] as int));
+      _picked.add(PromptBlock(type: 'custom_${Utils.uid('')}', label: label, color: _newColor));
       _custom.clear();
     });
   }
@@ -794,7 +802,7 @@ class _NewStructureSheetState extends ConsumerState<_NewStructureSheet> {
           final type = '${b['type'] ?? ''}'.trim();
           if (type.isEmpty) continue;
           final label = b['label'] == null ? null : '${b['label']}';
-          final color = b['color'] is int ? b['color'] as int : (type.startsWith('custom_') ? _customColors[0][1] as int : null);
+          final color = b['color'] is num ? (b['color'] as num).toInt() : (b['color'] is String ? pfParseHex(b['color'] as String) : null) ?? (type.startsWith('custom_') ? _customColors[0][1] as int : null);
           blocks.add(PromptBlock(type: type, label: label, color: color));
         }
       }
@@ -843,6 +851,10 @@ class _NewStructureSheetState extends ConsumerState<_NewStructureSheet> {
           ]),
           const SizedBox(height: 12),
           Row(children: [
+            PfColorDot(color: _newColor, tooltip: 'Colour of the new section', onTap: () async {
+              final v = await showPfColorPicker(context, initial: _newColor, title: 'Section colour');
+              if (v != null && v != kPfColorReset && mounted) setState(() => _newColor = v);
+            }),
             Expanded(child: TextField(controller: _custom, decoration: const InputDecoration(hintText: 'Custom section, e.g. Character'), onSubmitted: (_) => _addCustom())),
             const SizedBox(width: 8),
             OutlinedButton(onPressed: _addCustom, child: const Text('Add')),
@@ -868,6 +880,16 @@ class _NewStructureSheetState extends ConsumerState<_NewStructureSheet> {
                       visualDensity: VisualDensity.compact,
                       title: Text('${i + 1}.  ${TemplateEngine.blockLabel(_picked[i])}', style: const TextStyle(fontWeight: FontWeight.w600)),
                       trailing: Row(mainAxisSize: MainAxisSize.min, children: [
+                        PfColorDot(
+                          color: TemplateEngine.blockColor(_picked[i]),
+                          size: 18,
+                          onTap: () async {
+                            final b = _picked[i];
+                            final v = await showPfColorPicker(context, initial: TemplateEngine.blockColor(b), title: 'Section colour', allowReset: !b.type.startsWith('custom_') && b.color != null);
+                            if (v == null || !mounted) return;
+                            setState(() => b.color = v == kPfColorReset ? null : v);
+                          },
+                        ),
                         IconButton(visualDensity: VisualDensity.compact, icon: const Icon(Icons.close, size: 18), onPressed: () => setState(() => _picked.removeAt(i))),
                         ReorderableDragStartListener(index: i, child: Padding(padding: const EdgeInsets.all(6), child: Icon(Icons.drag_indicator, color: p.textTertiary))),
                       ]),

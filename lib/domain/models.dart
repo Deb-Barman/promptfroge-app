@@ -34,8 +34,18 @@ class PromptBlock {
         type: _s(m['type'], 'custom_section'),
         text: _s(m['text']),
         label: m['label'] is String ? m['label'] as String : null,
-        color: m['color'] is num ? (m['color'] as num).toInt() : null,
+        color: m['color'] is num ? (m['color'] as num).toInt() : _hexColor(m['color']),
       );
+}
+
+/// "#RRGGBB" (or "RRGGBB") as an opaque ARGB int; null for anything else.
+int? _hexColor(Object? v) {
+  if (v is! String) return null;
+  var t = v.trim();
+  if (t.startsWith('#')) t = t.substring(1);
+  if (t.length != 6) return null;
+  final n = int.tryParse(t, radix: 16);
+  return n == null ? null : 0xFF000000 | n;
 }
 
 class NeedsRevisit {

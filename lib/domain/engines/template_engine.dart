@@ -124,9 +124,10 @@ class TemplateEngine {
 
   /// Display colour (ARGB) of a block.
   static int blockColor(PromptBlock b) {
+    // A colour the user picked wins, for built-in blocks too; without one a block uses its type's default colour.
     if (b.type.startsWith('custom_')) return b.color ?? 0xFF9B7FE0;
     final bt = blockTypeById(b.type);
-    if (bt != null) return bt.color;
+    if (bt != null) return b.color ?? bt.color;
     return b.color ?? kBlockTypes.last.color;
   }
 

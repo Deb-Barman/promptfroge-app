@@ -12,6 +12,7 @@ import '../../state/vault_notifier.dart';
 import '../theme/app_theme.dart';
 import '../widgets/common.dart';
 import '../widgets/json_add_sheet.dart';
+import '../widgets/pf_dialog.dart';
 import '../widgets/pf_chrome.dart';
 
 /// "/Role", "/Context" … : text you keep retyping, saved once and expanded from the editor with the `/` command.
@@ -78,7 +79,7 @@ class _ShortcutsScreenState extends ConsumerState<ShortcutsScreen> {
 
   Future<void> _edit(Snippet? s, {String? seedBody}) async {
     if (s != null) {
-      await showPfSheet<void>(context, title: 'Edit shortcut', full: true, builder: (ctx) => _ShortcutForm(shortcut: s, seedBody: seedBody));
+      await showPfBoxDialog<void>(context, title: 'Edit shortcut', child: _ShortcutForm(shortcut: s, seedBody: seedBody));
       return;
     }
     await showJsonAddSheet(
@@ -362,48 +363,52 @@ class _ShortcutFormState extends ConsumerState<_ShortcutForm> {
     final mono = TextStyle(fontFamily: kMonoFallback.first, fontFamilyFallback: kMonoFallback);
     final tokens = TokenEstimator.estimateTokens(_body.text, 'generic', const []);
     final words = Utils.countWords(_body.text);
-    return ListView(shrinkWrap: true, padding: const EdgeInsets.fromLTRB(16, 0, 16, 20), children: [
-      TextField(
-        controller: _trigger,
-        autocorrect: false,
-        enableSuggestions: false,
-        onChanged: (_) => setState(() {}),
-        style: mono.copyWith(fontSize: 15, fontWeight: FontWeight.w700),
-        decoration: InputDecoration(labelText: 'Shortcut name', hintText: '/Role', errorText: problem),
-      ),
-      const SizedBox(height: 8),
-      Wrap(spacing: 6, runSpacing: 6, children: [
-        for (final s in const ['/Role', '/Context', '/Task', '/Format', '/Constraints', '/Sig'])
-          ActionChip(visualDensity: VisualDensity.compact, label: Text(s, style: mono.copyWith(fontSize: 12)), onPressed: () => setState(() => _trigger.text = s)),
-      ]),
-      const SizedBox(height: 12),
-      TextField(
-        controller: _body,
-        minLines: 6,
-        maxLines: 14,
-        onChanged: (_) => setState(() {}),
-        style: mono.copyWith(fontSize: 13),
-        decoration: const InputDecoration(labelText: 'Text to insert', hintText: 'The text that appears when you pick this shortcut. You can use {{variables}}.', alignLabelWithHint: true),
-      ),
-      Padding(padding: const EdgeInsets.only(top: 6), child: Text('$words words · ~$tokens tokens', style: TextStyle(fontSize: 11.5, color: p.textTertiary))),
-      if (t.isNotEmpty) ...[
-        const SizedBox(height: 14),
-        Container(
-          padding: const EdgeInsets.all(12),
-          decoration: BoxDecoration(color: p.surface2, borderRadius: BorderRadius.circular(12), border: Border.all(color: p.borderSubtle)),
-          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-            Text('IN THE EDITOR', style: TextStyle(fontSize: 10.5, fontWeight: FontWeight.w700, letterSpacing: 1, color: p.textTertiary)),
-            const SizedBox(height: 8),
-            Text.rich(TextSpan(style: mono.copyWith(fontSize: 13, color: p.textSecondary), children: [
-              const TextSpan(text: 'Type  '),
-              TextSpan(text: t, style: TextStyle(color: p.amber, fontWeight: FontWeight.w800)),
-              const TextSpan(text: '  →  pick it from the list'),
-            ])),
-          ]),
+    return PfFormBody(
+      primaryLabel: 'Save shortcut',
+      onPrimary: _saving ? null : _save,
+      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        const PfFieldLabel('Shortcut name', hint: 'type it after / in the editor'),
+        TextField(
+          controller: _trigger,
+          autofocus: widget.shortcut == null,
+          autocorrect: false,
+          enableSuggestions: false,
+          onChanged: (_) => setState(() {}),
+          style: mono.copyWith(fontSize: 15, fontWeight: FontWeight.w700),
+          decoration: InputDecoration(hintText: '/Role', errorText: problem),
         ),
-      ],
-      const SizedBox(height: 16),
-      FilledButton(onPressed: _saving ? null : _save, child: const Text('Save shortcut')),
-    ]);
+        const SizedBox(height: 10),
+        Wrap(spacing: 6, runSpacing: 6, children: [
+          for (final s in const ['/Role', '/Context', '/Task', '/Format', '/Constraints', '/Sig'])
+            ActionChip(visualDensity: VisualDensity.compact, label: Text(s, style: mono.copyWith(fontSize: 12)), onPressed: () => setState(() => _trigger.text = s)),
+        ]),
+        const PfFieldLabel('Text to insert', hint: 'you can use {{variables}}'),
+        TextField(
+          controller: _body,
+          minLines: 6,
+          maxLines: 14,
+          onChanged: (_) => setState(() {}),
+          style: mono.copyWith(fontSize: 13),
+          decoration: const InputDecoration(hintText: 'The text that appears when you pick this shortcut.'),
+        ),
+        Padding(padding: const EdgeInsets.only(top: 6), child: Text('$words words · ~$tokens tokens', style: TextStyle(fontSize: 11.5, color: p.textTertiary))),
+        if (t.isNotEmpty) ...[
+          const SizedBox(height: 14),
+          Container(
+            padding: const EdgeInsets.all(12),
+            decoration: BoxDecoration(color: p.surface2, borderRadius: BorderRadius.circular(12), border: Border.all(color: p.borderSubtle)),
+            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Text('IN THE EDITOR', style: TextStyle(fontSize: 10.5, fontWeight: FontWeight.w700, letterSpacing: 1, color: p.textTertiary)),
+              const SizedBox(height: 8),
+              Text.rich(TextSpan(style: mono.copyWith(fontSize: 13, color: p.textSecondary), children: [
+                const TextSpan(text: 'Type  '),
+                TextSpan(text: t, style: TextStyle(color: p.amber, fontWeight: FontWeight.w800)),
+                const TextSpan(text: '  →  pick it from the list'),
+              ])),
+            ]),
+          ),
+        ],
+      ]),
+    );
   }
 }

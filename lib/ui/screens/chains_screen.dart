@@ -15,6 +15,7 @@ import '../widgets/pf_chrome.dart';
 import '../widgets/common.dart';
 import '../widgets/fill_variables.dart';
 import '../widgets/json_add_sheet.dart';
+import '../widgets/pf_dialog.dart';
 
 const String _kChainExample = '''[
   {
@@ -231,7 +232,7 @@ class _ChainsScreenState extends ConsumerState<ChainsScreen> {
                   case 'run':
                     await showPfSheet<void>(context, title: ch.name.isEmpty ? 'Untitled chain' : ch.name, full: true, builder: (_) => _ChainRunner(chainId: ch.id));
                   case 'edit':
-                    await showPfSheet<void>(context, title: 'Edit chain', full: true, builder: (_) => _ChainForm(chain: ch));
+                    await showPfBoxDialog<void>(context, title: 'Edit chain', child: _ChainForm(chain: ch));
                   case 'dup':
                     await _duplicate(ch);
                   case 'md':
@@ -504,38 +505,74 @@ class _ChainFormState extends ConsumerState<_ChainForm> {
 
   @override
   Widget build(BuildContext context) {
+    final p = context.pf;
     final d = ref.watch(vaultProvider).data;
-    return ListView(shrinkWrap: true, padding: const EdgeInsets.fromLTRB(16, 0, 16, 20), children: [
-      TextField(controller: _name, decoration: const InputDecoration(labelText: 'Chain name'), textCapitalization: TextCapitalization.sentences),
-      const SizedBox(height: 12),
-      TextField(controller: _desc, minLines: 2, maxLines: 4, decoration: const InputDecoration(labelText: 'Description (optional)')),
-      const SectionTitle('Steps'),
-      ReorderableListView(
-        shrinkWrap: true,
-        physics: const NeverScrollableScrollPhysics(),
-        onReorder: (o, n) => setState(() {
-          if (n > o) n -= 1;
-          _steps.insert(n, _steps.removeAt(o));
-        }),
-        children: [
-          for (var i = 0; i < _steps.length; i++)
-            ListTile(
-              key: ValueKey(_steps[i].id),
-              contentPadding: EdgeInsets.zero,
-              leading: ReorderableDragStartListener(index: i, child: const Icon(Icons.drag_indicator)),
-              title: Text(d.prompts[_steps[i].promptId]?.displayTitle ?? 'Missing prompt'),
-              subtitle: _steps[i].note.isEmpty ? const Text('Tap to add a note') : Text(_steps[i].note),
-              onTap: () async {
-                final n = await textPrompt(context, title: 'Step note', label: 'What happens in this step?', initial: _steps[i].note, maxLines: 3);
-                if (n != null) setState(() => _steps[i].note = n.trim());
-              },
-              trailing: IconButton(icon: const Icon(Icons.close), onPressed: () => setState(() => _steps.removeAt(i))),
-            ),
-        ],
-      ),
-      Align(alignment: Alignment.centerLeft, child: TextButton.icon(icon: const Icon(Icons.add), label: const Text('Add step'), onPressed: _addStep)),
-      const SizedBox(height: 12),
-      FilledButton(onPressed: _save, child: const Text('Save chain')),
-    ]);
+    return PfFormBody(
+      primaryLabel: 'Save chain',
+      onPrimary: _save,
+      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        const PfFieldLabel('Chain name'),
+        TextField(
+          controller: _name,
+          autofocus: widget.chain == null,
+          textCapitalization: TextCapitalization.sentences,
+          decoration: const InputDecoration(hintText: 'e.g. Research to action plan'),
+        ),
+        const PfFieldLabel('Description', hint: 'optional'),
+        TextField(controller: _desc, minLines: 2, maxLines: 4, textCapitalization: TextCapitalization.sentences, decoration: const InputDecoration(hintText: 'What this workflow produces')),
+        PfFieldLabel('Steps', hint: _steps.isEmpty ? 'run in order' : '${_steps.length} step${_steps.length == 1 ? '' : 's'} · drag to reorder'),
+        if (_steps.isEmpty)
+          Container(
+            width: double.infinity,
+            padding: const EdgeInsets.symmetric(vertical: 18, horizontal: 14),
+            decoration: BoxDecoration(color: p.surface, borderRadius: BorderRadius.circular(8), border: Border.all(color: p.border)),
+            child: Text('No steps yet. Each step is one of your prompts; its output feeds the next step.', style: TextStyle(fontSize: 13, height: 1.4, color: p.textTertiary)),
+          )
+        else
+          ReorderableListView(
+            shrinkWrap: true,
+            physics: const NeverScrollableScrollPhysics(),
+            buildDefaultDragHandles: false,
+            onReorder: (o, n) => setState(() {
+              if (n > o) n -= 1;
+              _steps.insert(n, _steps.removeAt(o));
+            }),
+            children: [
+              for (var i = 0; i < _steps.length; i++)
+                Container(
+                  key: ValueKey(_steps[i].id),
+                  margin: const EdgeInsets.only(bottom: 8),
+                  decoration: BoxDecoration(color: p.surface, borderRadius: BorderRadius.circular(8), border: Border.all(color: p.border)),
+                  child: ListTile(
+                    dense: true,
+                    contentPadding: const EdgeInsets.only(left: 4, right: 0),
+                    leading: ReorderableDragStartListener(
+                      index: i,
+                      child: Row(mainAxisSize: MainAxisSize.min, children: [
+                        Icon(Icons.drag_indicator, size: 20, color: p.textTertiary),
+                        Container(
+                          width: 22,
+                          height: 22,
+                          alignment: Alignment.center,
+                          decoration: BoxDecoration(color: p.amber.withValues(alpha: 0.16), shape: BoxShape.circle),
+                          child: Text('${i + 1}', style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.w800, color: p.amber)),
+                        ),
+                      ]),
+                    ),
+                    title: Text(d.prompts[_steps[i].promptId]?.displayTitle ?? 'Missing prompt', maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w600)),
+                    subtitle: Text(_steps[i].note.isEmpty ? 'Tap to add a note' : _steps[i].note, maxLines: 2, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 12.5, color: p.textTertiary)),
+                    onTap: () async {
+                      final n = await textPrompt(context, title: 'Step note', label: 'What happens in this step?', initial: _steps[i].note, maxLines: 3);
+                      if (n != null) setState(() => _steps[i].note = n.trim());
+                    },
+                    trailing: IconButton(tooltip: 'Remove step', icon: const Icon(Icons.close, size: 18), onPressed: () => setState(() => _steps.removeAt(i))),
+                  ),
+                ),
+            ],
+          ),
+        const SizedBox(height: 4),
+        Align(alignment: Alignment.centerLeft, child: TextButton.icon(icon: const Icon(Icons.add, size: 18), label: const Text('Add step'), onPressed: _addStep)),
+      ]),
+    );
   }
 }

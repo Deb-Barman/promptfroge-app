@@ -4,9 +4,10 @@
 Idempotent: running it twice changes nothing the second time. Fails loudly (exit 1) when an expected
 anchor is missing, instead of silently producing an app that cannot open a vault folder.
 
-  python3 tool/patch_platforms.py [--signing]
+  python3 tool/patch_platforms.py [--signing] [--play]
 """
 import plistlib
+import os
 import re
 import sys
 from pathlib import Path
@@ -22,18 +23,35 @@ def fail(msg):
 
 
 # --------------------------------------------------------------------------- Android manifest
+# Google Play edition: no "All files access" (Play restricts MANAGE_EXTERNAL_STORAGE). The vault then lives in the app's own
+# storage and backups / the Trash protect it. Build it with:  PF_PLAY_STORE=1 tool/bootstrap.sh  and
+# flutter build appbundle --dart-define=PF_PLAY_STORE=true   (see docs/PLAY_STORE_BUILD.md).
+PLAY = "--play" in sys.argv or os.environ.get("PF_PLAY_STORE") == "1"
+STORAGE_PERMS = ("READ_EXTERNAL_STORAGE", "WRITE_EXTERNAL_STORAGE", "MANAGE_EXTERNAL_STORAGE")
+
+
 def patch_manifest():
     p = ROOT / "android/app/src/main/AndroidManifest.xml"
     if not p.exists():
         return fail(f"{p} not found - run `flutter create` first")
     s = p.read_text(encoding="utf-8")
-    perms = [
-        # Scoped storage cannot give a plain-file vault (Obsidian-style) access to an arbitrary folder, so the app
-        # asks for "All files access" on Android 11+ and the legacy permissions below that.
-        '<uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE" android:maxSdkVersion="32" />',
-        '<uses-permission android:name="android.permission.WRITE_EXTERNAL_STORAGE" android:maxSdkVersion="32" />',
-        '<uses-permission android:name="android.permission.MANAGE_EXTERNAL_STORAGE" />',
-    ]
+    if PLAY:
+        before = s
+        for name in STORAGE_PERMS:
+            s = re.sub(r'[ \t]*<uses-permission[^>]*android\.permission\.' + name + r'[^>]*/>[ \t]*\n?', "", s)
+        s = re.sub(r'\s*android:requestLegacyExternalStorage="true"', "", s)
+        if s != before:
+            p.write_text(s, encoding="utf-8")
+            print("Play edition: removed all-files / legacy storage permissions")
+        perms = []
+    else:
+        perms = [
+            # Scoped storage cannot give a plain-file vault (Obsidian-style) access to an arbitrary folder, so the app
+            # asks for "All files access" on Android 11+ and the legacy permissions below that.
+            '<uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE" android:maxSdkVersion="32" />',
+            '<uses-permission android:name="android.permission.WRITE_EXTERNAL_STORAGE" android:maxSdkVersion="32" />',
+            '<uses-permission android:name="android.permission.MANAGE_EXTERNAL_STORAGE" />',
+        ]
     changed = False
     for perm in perms:
         name = re.search(r'android:name="([^"]+)"', perm).group(1)
@@ -42,7 +60,7 @@ def patch_manifest():
                 return fail("AndroidManifest.xml has no <application> element")
             s = s.replace("<application", perm + "\n    <application", 1)
             changed = True
-    if 'android:requestLegacyExternalStorage' not in s:
+    if not PLAY and 'android:requestLegacyExternalStorage' not in s:
         s = s.replace("<application", '<application\n        android:requestLegacyExternalStorage="true"', 1)
         changed = True
     # Lets Flutter's PopScope own the back gesture (back = previous screen, double-back on Home to exit).
