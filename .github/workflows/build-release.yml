@@ -165,6 +165,17 @@ jobs:
           path: ~/.android/debug.keystore
           key: promptforge-apk-debug-keystore-v1
 
+      # Downloaded Gradle files are kept between builds, so a build rarely needs the network at all.
+      - name: Remember downloaded Gradle files
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.gradle/caches
+            ~/.gradle/wrapper
+          key: gradle-${{ runner.os }}-${{ hashFiles('pubspec.yaml', 'tool/patch_platforms.py') }}
+          restore-keys: |
+            gradle-${{ runner.os }}-
+
       - name: Read app version
         id: meta
         run: |
@@ -229,6 +240,11 @@ jobs:
             echo "No keystore secrets: the APK is signed with the test key (perfect for installing on your own phone)."
           fi
 
+      # Maven Central sometimes answers "429 Too Many Requests" to GitHub's shared machines. This puts Google's mirror of
+      # Maven Central first and makes Gradle retry downloads more patiently (see tool/harden_gradle.sh).
+      - name: Make Gradle downloads reliable
+        run: bash tool/harden_gradle.sh
+
       # Old plugins (file_picker, ...) compile against Android API 34 but newer libraries need 36+.
       # This Gradle init script raises only those plugin modules to 36. It never lowers anything.
       - name: Raise compileSdk of old plugins (Gradle init script)
@@ -256,9 +272,10 @@ jobs:
           }
           EOF
 
+      # If a download is refused or times out, wait and try again (up to 3 tries). A real code error fails at once.
       - name: Build APK
         run: |
-          flutter build apk --release \
+          bash tool/retry_build.sh flutter build apk --release \
             --build-name="${{ steps.meta.outputs.version }}" \
             --build-number="${{ steps.meta.outputs.number }}"
 

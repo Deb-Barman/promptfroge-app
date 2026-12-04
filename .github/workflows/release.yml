@@ -53,9 +53,10 @@ jobs:
             echo "::warning::Android signing secrets are not configured - building with the DEBUG key. This artifact cannot be uploaded to Google Play."
             echo "signed=false" >> "$GITHUB_OUTPUT"
           fi
+      - run: bash tool/harden_gradle.sh
       - run: |
-          flutter build appbundle --release
-          flutter build apk --release
+          bash tool/retry_build.sh flutter build appbundle --release
+          bash tool/retry_build.sh flutter build apk --release
       - uses: actions/upload-artifact@v4
         with:
           name: android-${{ steps.sign.outputs.signed == 'true' && 'signed' || 'debug-signed' }}

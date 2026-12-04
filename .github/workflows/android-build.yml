@@ -37,10 +37,13 @@ jobs:
           pip install --quiet pillow
           python3 tool/make_icons.py
 
+      - name: Make Gradle downloads reliable
+        run: bash tool/harden_gradle.sh
+
       - name: Build APKs
         run: |
-          flutter build apk --release
-          flutter build apk --release --split-per-abi
+          bash tool/retry_build.sh flutter build apk --release
+          bash tool/retry_build.sh flutter build apk --release --split-per-abi
 
       - name: Name the files
         run: |
