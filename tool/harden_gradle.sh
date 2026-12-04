@@ -17,29 +17,50 @@ cat > "$GRADLE_DIR/init.d/maven-mirror.gradle" <<'GROOVY'
 // Written by tool/harden_gradle.sh: prefer Google's Maven Central mirror, fall back to the normal repositories.
 def mirrorUrl = 'https://maven-central.storage-download.googleapis.com/maven2/'
 
-// Plugin lookups: the app's settings.gradle(.kts) and the builds Flutter includes (flutter_tools/gradle).
 beforeSettings { settings ->
+    // Plugin lookups: the app's settings.gradle(.kts) and the builds Flutter includes (flutter_tools/gradle).
     settings.pluginManagement.repositories {
         maven {
             name = 'CentralMirror'
             url mirrorUrl
         }
     }
+    // Libraries, for builds that declare their repositories in settings (Gradle ignores this when a project declares its own).
+    try {
+        settings.dependencyResolutionManagement.repositories {
+            maven {
+                name = 'CentralMirror'
+                url mirrorUrl
+            }
+        }
+    } catch (Throwable ignored) {
+        // not available: nothing to do
+    }
 }
 
-// Libraries and the classpath of every project's own build script.
 allprojects { project ->
+    // The classpath of every project's own build script (always allowed).
     project.buildscript.repositories {
         maven {
             name = 'CentralMirror'
             url mirrorUrl
         }
     }
-    project.repositories {
-        maven {
-            name = 'CentralMirror'
-            url mirrorUrl
+    // Project-level repositories may ONLY be added when the build lets projects declare them. If the build prefers or
+    // requires settings repositories, adding one here makes Gradle fail with "Build was configured to prefer settings
+    // repositories", so in that case it is skipped.
+    try {
+        def mode = project.gradle.settings.dependencyResolutionManagement.repositoriesMode.get().toString()
+        if (mode == 'PREFER_PROJECT') {
+            project.repositories {
+                maven {
+                    name = 'CentralMirror'
+                    url mirrorUrl
+                }
+            }
         }
+    } catch (Throwable ignored) {
+        // cannot tell: skip rather than risk breaking the build
     }
 }
 GROOVY
