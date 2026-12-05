@@ -5,6 +5,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../core/async_queue.dart';
 import '../core/util.dart';
+import '../data/vault/frontmatter.dart' show ParsedNote;
 import '../data/vault/vault_fs.dart';
 import '../data/vault/safety_backup.dart';
 import '../data/vault/vault_copy.dart';
@@ -90,7 +91,7 @@ class VaultNotifier extends Notifier<VaultState> {
       if (remember) await location.savePath(path);
       state = VaultState(status: VaultStatus.ready, data: data, rootPath: path, revision: state.revision + 1);
       // Never delays opening: removes interrupted-write leftovers and trash older than 30 days.
-      unawaited(repo.maintenance());
+      unawaited(repo.maintenance(trashDays: _trashDays()));
     } catch (e) {
       _repo = null;
       state = VaultState(status: VaultStatus.error, rootPath: path, error: e.toString(), revision: state.revision + 1);
@@ -711,9 +712,33 @@ class VaultNotifier extends Notifier<VaultState> {
     return title;
   }
 
+  /// Restores many trashed items and reloads the vault once. Returns the titles that came back.
+  Future<List<String>> restoreManyFromTrash(Iterable<String> entryIds) async {
+    final titles = await _r.restoreTrashMany(entryIds);
+    if (titles.isNotEmpty) await rescan();
+    return titles;
+  }
+
   Future<void> deleteFromTrash(String entryId) => _r.deleteTrash(entryId);
 
+  Future<int> deleteManyFromTrash(Iterable<String> entryIds) => _r.deleteTrashMany(entryIds);
+
   Future<int> emptyTrash() => _r.emptyTrash();
+
+  /// The saved text of a trashed item (for the preview), or null when it is gone.
+  Future<ParsedNote?> readTrashNote(String entryId) => _r.readTrashNote(entryId);
+
+  /// Permanently removes trash older than [days] days. Returns how many entries went.
+  Future<int> purgeTrashOlderThan(int days) => days <= 0 ? Future<int>.value(0) : _r.purgeTrash(olderThanDays: days);
+
+  /// How long the Trash keeps things (device setting); 30 days when settings are not available.
+  int _trashDays() {
+    try {
+      return ref.read(deviceSettingsProvider).trashDays;
+    } catch (_) {
+      return 30;
+    }
+  }
 }
 
 final vaultProvider = NotifierProvider<VaultNotifier, VaultState>(VaultNotifier.new);

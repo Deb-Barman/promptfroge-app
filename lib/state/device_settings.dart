@@ -47,6 +47,9 @@ class DeviceSettings {
   /// First-run welcome has been shown.
   final bool onboardingSeen;
 
+  /// Days a deleted item stays in the Trash before it is removed for good (0 = keep forever).
+  final int trashDays;
+
   const DeviceSettings({
     this.themeMode = ThemeMode.dark,
     this.uiScale = 1.0,
@@ -65,6 +68,7 @@ class DeviceSettings {
     this.lastBackupAt = 0,
     this.analyzerLive = true,
     this.onboardingSeen = false,
+    this.trashDays = 30,
   });
 
   DeviceSettings copyWith({
@@ -85,6 +89,7 @@ class DeviceSettings {
     int? lastBackupAt,
     bool? analyzerLive,
     bool? onboardingSeen,
+    int? trashDays,
   }) =>
       DeviceSettings(
         themeMode: themeMode ?? this.themeMode,
@@ -104,6 +109,7 @@ class DeviceSettings {
         lastBackupAt: lastBackupAt ?? this.lastBackupAt,
         analyzerLive: analyzerLive ?? this.analyzerLive,
         onboardingSeen: onboardingSeen ?? this.onboardingSeen,
+        trashDays: trashDays ?? this.trashDays,
       );
 }
 
@@ -134,6 +140,7 @@ class DeviceSettingsNotifier extends Notifier<DeviceSettings> {
       lastBackupAt: _prefs.getInt('lastBackupAt') ?? 0,
       analyzerLive: _prefs.getBool('analyzerLive') ?? true,
       onboardingSeen: _prefs.getBool('onboardingSeen') ?? false,
+      trashDays: (_prefs.getInt('trashDays') ?? 30).clamp(0, 3650).toInt(),
     );
   }
 
@@ -156,6 +163,7 @@ class DeviceSettingsNotifier extends Notifier<DeviceSettings> {
     _prefs.setInt('lastBackupAt', s.lastBackupAt);
     _prefs.setBool('analyzerLive', s.analyzerLive);
     _prefs.setBool('onboardingSeen', s.onboardingSeen);
+    _prefs.setInt('trashDays', s.trashDays);
   }
 }
 

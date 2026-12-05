@@ -25,8 +25,11 @@ import '../../widgets/brain_sheet.dart';
 import '../../widgets/common.dart';
 import '../../widgets/model_picker.dart';
 import '../shortcuts_screen.dart' show normalizeShortcutTrigger;
+import '../compare_screen.dart' show compareSelectionProvider;
 import 'code_editor.dart';
+import 'editor_commands.dart';
 import 'editor_tools.dart';
+import 'focus_mode.dart';
 import 'insights_panel.dart';
 import 'quick_actions.dart';
 import 'suggestion_popup.dart';
@@ -69,6 +72,13 @@ class _EditorScreenState extends ConsumerState<EditorScreen> with WidgetsBinding
   Timer? _scoreTimer;
   int? _liveScore;
   bool _insights = false;
+
+  // focus mode (full-screen writing)
+  bool _zenBars = true;
+  Timer? _zenTimer;
+  int _zenGoal = 0;
+  int _zenStartWords = 0;
+  DateTime? _zenStartedAt;
   bool _toolsOpen = true;
   Prompt? _conflict;
 
@@ -139,6 +149,7 @@ class _EditorScreenState extends ConsumerState<EditorScreen> with WidgetsBinding
     _suggestTimer?.cancel();
     _scoreTimer?.cancel();
     _hintTimer?.cancel();
+    _zenTimer?.cancel();
     _focus.removeListener(_onFocusChanged);
     // Best-effort flush; the notifier outlives this widget.
     if (_dirty) unawaited(_persist());
@@ -290,6 +301,7 @@ class _EditorScreenState extends ConsumerState<EditorScreen> with WidgetsBinding
     if (_body.text != _lastSeenText) {
       _lastSeenText = _body.text;
       _syncWords();
+      _zenTyped();
       _markDirty();
       if (_findOpen) _runFind(keepIndex: true);
       // Typing opens suggestions — but not when the change came from accepting one, or from a tool button.
@@ -741,7 +753,26 @@ class _EditorScreenState extends ConsumerState<EditorScreen> with WidgetsBinding
         if (_findOpen) _runFind();
         break;
       case 'zen':
-        ref.read(zenModeProvider.notifier).state = !ref.read(zenModeProvider);
+        final entering = !ref.read(zenModeProvider);
+        if (entering) {
+          _zenStartWords = Utils.countWords(_body.text);
+          _zenStartedAt = DateTime.now();
+          _zenBars = true;
+        } else {
+          _zenTimer?.cancel();
+          final started = _zenStartedAt;
+          if (started != null && mounted) {
+            final mins = DateTime.now().difference(started).inMinutes;
+            final added = Utils.countWords(_body.text) - _zenStartWords;
+            toast(context, 'Focus session · ${mins < 1 ? 'under a minute' : '$mins min'}${added > 0 ? ' · +$added words' : ''}');
+          }
+          _zenStartedAt = null;
+        }
+        ref.read(zenModeProvider.notifier).state = entering;
+        break;
+      case 'commands':
+        FocusScope.of(context).unfocus();
+        await showEditorCommands(context, _commands());
         break;
       case 'version':
         await _saveVersion();
@@ -824,7 +855,7 @@ class _EditorScreenState extends ConsumerState<EditorScreen> with WidgetsBinding
           await _openNew();
           return;
         }
-        final ok = await confirmDialog(context, title: 'Delete prompt?', message: 'This removes the file and its version history from your folder.', confirmLabel: 'Delete', destructive: true);
+        final ok = await confirmDialog(context, title: 'Delete prompt?', message: 'It moves to the Trash with its version history. You can restore it from Trash any time within the auto-delete period.', confirmLabel: 'Move to Trash', destructive: true);
         if (ok) {
           _autosave?.cancel();
           _dirty = false;
@@ -1065,10 +1096,152 @@ class _EditorScreenState extends ConsumerState<EditorScreen> with WidgetsBinding
                 if (!zen) _dock(p),
               ]),
             ),
-            if (zen) Positioned(top: 8, right: 10, child: RailButton(icon: Icons.fullscreen_exit, tooltip: 'Exit Zen mode', color: p.textSecondary, onTap: () => _menu('zen'))),
+            if (zen) ..._zenOverlay(p, ds, stored),
           ]),
         ),
     );
+  }
+
+  // ---- focus mode
+
+  /// Typing fades the bars out; a short pause brings them back.
+  void _zenTyped() {
+    if (!ref.read(zenModeProvider)) return;
+    _zenTimer?.cancel();
+    _zenBars = false;
+    _zenTimer = Timer(const Duration(milliseconds: 2200), () {
+      if (mounted) setState(() => _zenBars = true);
+    });
+  }
+
+  void _zenReveal() {
+    _zenTimer?.cancel();
+    setState(() => _zenBars = true);
+  }
+
+  Future<void> _zenPickGoal() async {
+    final g = await showFocusGoalSheet(context, _zenGoal);
+    if (g != null && mounted) setState(() => _zenGoal = g);
+  }
+
+  List<Widget> _zenOverlay(PfPalette p, DeviceSettings ds, Prompt? stored) {
+    if (_zenStartedAt == null) {
+      _zenStartedAt = DateTime.now();
+      _zenStartWords = Utils.countWords(_body.text);
+    }
+    final String saveText;
+    final Color saveColor;
+    if (_saveError != null) {
+      saveText = 'Save failed';
+      saveColor = p.red;
+    } else if (_saving || _dirty) {
+      saveText = 'Saving…';
+      saveColor = p.amber;
+    } else if (stored != null) {
+      saveText = 'Saved · ${_clock(stored.updatedAt)}';
+      saveColor = p.green;
+    } else {
+      saveText = 'Not saved yet';
+      saveColor = p.textTertiary;
+    }
+    final d = ref.watch(vaultProvider).data;
+    ref.watch(tokenizerProvider);
+    Widget column(Widget child) => Align(alignment: Alignment.topCenter, child: ConstrainedBox(constraints: const BoxConstraints(maxWidth: kFocusMaxWidth), child: child));
+    return [
+      Positioned(
+        top: 0,
+        left: 0,
+        right: 0,
+        height: kFocusTopInset,
+        child: column(FocusTopBar(
+          visible: _zenBars,
+          title: _title.text,
+          saveText: saveText,
+          saveColor: saveColor,
+          undo: _undo,
+          onSave: () => unawaited(_persist()),
+          onCommands: () => _menu('commands'),
+          onExit: () => _menu('zen'),
+        )),
+      ),
+      Positioned(
+        bottom: 0,
+        left: 0,
+        right: 0,
+        height: kFocusBottomInset,
+        child: column(ValueListenableBuilder<TextEditingValue>(
+          valueListenable: _body,
+          builder: (context, v, _) {
+            final words = Utils.countWords(v.text);
+            final model = d.settings.selectedModel;
+            final custom = d.settings.customModels;
+            final tok = TokenEstimator.estimateTokens(v.text, model, custom);
+            final exact = TokenEstimator.isExact(model, custom);
+            return FocusBottomBar(
+              visible: _zenBars,
+              words: words,
+              tokens: '${exact ? '' : '~'}$tok',
+              sessionWords: words - _zenStartWords,
+              goal: _zenGoal,
+              startedAt: _zenStartedAt ?? DateTime.now(),
+              score: _liveScore,
+              fontSize: ds.editorFontSize,
+              onGoal: _zenPickGoal,
+              onFont: (delta) => ref.read(deviceSettingsProvider.notifier).update(ds.copyWith(editorFontSize: (ds.editorFontSize + delta).clamp(11.0, 28.0).toDouble())),
+            );
+          },
+        )),
+      ),
+      // While the bars are hidden, a tap on the top or bottom edge brings them back.
+      if (!_zenBars) Positioned(top: 0, left: 0, right: 0, height: kFocusTopInset - 6, child: GestureDetector(behavior: HitTestBehavior.translucent, onTap: _zenReveal)),
+      if (!_zenBars) Positioned(bottom: 0, left: 0, right: 0, height: kFocusBottomInset, child: GestureDetector(behavior: HitTestBehavior.translucent, onTap: _zenReveal)),
+    ];
+  }
+
+  // ---- command palette
+
+  List<EditorCommand> _commands() {
+    final ds = ref.read(deviceSettingsProvider);
+    final dsn = ref.read(deviceSettingsProvider.notifier);
+    final id = _prompt?.id;
+    final stored = id == null ? null : ref.read(vaultProvider).data.prompts[id];
+    String onOff(bool v) => v ? 'On' : 'Off';
+    return [
+      EditorCommand(group: 'File', label: 'Save now', icon: Icons.save_outlined, hint: 'Write to your folder immediately', run: () => unawaited(_persist())),
+      EditorCommand(group: 'File', label: 'Save a version', icon: Icons.history_toggle_off, hint: 'Snapshot this prompt with a note', run: () => _menu('version')),
+      EditorCommand(group: 'File', label: 'New prompt', icon: Icons.add, run: () => _menu('new')),
+      EditorCommand(group: 'File', label: 'Duplicate', icon: Icons.copy_all_outlined, run: id == null ? null : () => _menu('duplicate')),
+      EditorCommand(group: 'File', label: 'Export / share…', icon: Icons.file_download_outlined, run: id == null ? null : () => _menu('export')),
+      EditorCommand(group: 'File', label: 'Copy text', icon: Icons.copy, run: _copyText),
+      EditorCommand(group: 'File', label: 'Move to Trash', icon: Icons.delete_outline, hint: 'Restore it from Trash any time', run: () => _menu('delete')),
+      EditorCommand(group: 'Write', label: 'Find & replace', icon: Icons.search, run: () => _menu('find')),
+      EditorCommand(group: 'Write', label: 'Focus mode', icon: Icons.fullscreen, hint: 'Distraction-free full screen with a word goal', run: () => _menu('zen')),
+      EditorCommand(group: 'Write', label: 'Editor tools', icon: Icons.auto_fix_high, hint: 'Clean, improve, convert, security check, copy as…', run: () async {
+        await showEditorTools(context, this);
+      }),
+      EditorCommand(group: 'Write', label: 'Choose model for token count', icon: Icons.memory, run: () => showModelPicker(context)),
+      EditorCommand(group: 'Write', label: _insights ? 'Hide DNA & analyzer' : 'Show DNA & analyzer', icon: Icons.insights_outlined, run: () => setState(() => _insights = !_insights)),
+      EditorCommand(group: 'Write', label: _toolsOpen ? 'Hide tool rows' : 'Show tool rows', icon: Icons.unfold_less, run: () => setState(() => _toolsOpen = !_toolsOpen)),
+      EditorCommand(group: 'Prompt', label: 'Compare with another prompt', icon: Icons.vertical_split_outlined, hint: 'Scores and a word-level diff side by side', run: id == null
+          ? null
+          : () async {
+              await _flush();
+              if (!mounted) return;
+              ref.read(compareSelectionProvider.notifier).state = [id];
+              context.go('/compare');
+            }),
+      EditorCommand(group: 'Prompt', label: 'Version history', icon: Icons.history, run: id == null ? null : () => _menu('history')),
+      EditorCommand(group: 'Prompt', label: 'Related & backlinks', icon: Icons.hub_outlined, run: () => _menu('related')),
+      EditorCommand(group: 'Prompt', label: stored?.favorite == true ? 'Remove favorite' : 'Favorite', icon: Icons.star_outline, run: id == null ? null : () => _menu('fav')),
+      EditorCommand(group: 'Prompt', label: stored?.pinned == true ? 'Unpin' : 'Pin to top', icon: Icons.push_pin_outlined, run: id == null ? null : () => _menu('pin')),
+      EditorCommand(group: 'Prompt', label: 'Save as template…', icon: Icons.dashboard_customize_outlined, run: () => _menu('template')),
+      EditorCommand(group: 'Prompt', label: 'Save as shortcut…', icon: Icons.bolt_outlined, run: () => _menu('snippet')),
+      EditorCommand(group: 'View', label: 'Line numbers', icon: Icons.format_list_numbered, state: onOff(ds.lineNumbers), run: () => dsn.update(ds.copyWith(lineNumbers: !ds.lineNumbers))),
+      EditorCommand(group: 'View', label: 'Word wrap', icon: Icons.wrap_text, state: onOff(ds.wordWrap), run: () => dsn.update(ds.copyWith(wordWrap: !ds.wordWrap))),
+      EditorCommand(group: 'View', label: 'Syntax highlighting', icon: Icons.palette_outlined, state: onOff(ds.highlight), run: () => dsn.update(ds.copyWith(highlight: !ds.highlight))),
+      EditorCommand(group: 'View', label: 'Larger text', icon: Icons.text_increase, state: '${ds.editorFontSize.round()} pt', run: () => dsn.update(ds.copyWith(editorFontSize: (ds.editorFontSize + 1).clamp(11.0, 28.0).toDouble()))),
+      EditorCommand(group: 'View', label: 'Smaller text', icon: Icons.text_decrease, state: '${ds.editorFontSize.round()} pt', run: () => dsn.update(ds.copyWith(editorFontSize: (ds.editorFontSize - 1).clamp(11.0, 28.0).toDouble()))),
+    ];
   }
 
   // ---- header: title, format, overflow menu
@@ -1116,7 +1289,8 @@ class _EditorScreenState extends ConsumerState<EditorScreen> with WidgetsBinding
         itemBuilder: (_) => [
           const PopupMenuItem(value: 'new', child: Text('New prompt')),
           const PopupMenuItem(value: 'find', child: Text('Find & replace')),
-          const PopupMenuItem(value: 'zen', child: Text('Zen mode')),
+          const PopupMenuItem(value: 'commands', child: Text('Command palette')),
+          const PopupMenuItem(value: 'zen', child: Text('Focus mode')),
           const PopupMenuDivider(),
           const PopupMenuItem(value: 'version', child: Text('Save version…')),
           const PopupMenuItem(value: 'history', child: Text('Version history')),
@@ -1214,7 +1388,7 @@ class _EditorScreenState extends ConsumerState<EditorScreen> with WidgetsBinding
       RailButton(icon: Icons.search, tooltip: 'Find & replace', active: _findOpen, onTap: () => _menu('find')),
       const RailDivider(),
       RailButton(icon: Icons.insights_outlined, tooltip: 'DNA & analyzer', active: _insights, onTap: () => setState(() => _insights = !_insights)),
-      RailButton(icon: Icons.fullscreen, tooltip: 'Zen mode', onTap: () => _menu('zen')),
+      RailButton(icon: Icons.fullscreen, tooltip: 'Focus mode', onTap: () => _menu('zen')),
       const RailDivider(),
       _BrainPill(level: level, building: brain.building, onTap: () => unawaited(showBrainSheet(context))),
       const SizedBox(width: 8),
@@ -1229,6 +1403,7 @@ class _EditorScreenState extends ConsumerState<EditorScreen> with WidgetsBinding
           },
         ),
       ),
+      RailButton(icon: Icons.terminal, tooltip: 'Commands', onTap: () => _menu('commands')),
       const RailDivider(),
       RailButton(icon: Icons.copy, tooltip: 'Copy text', onTap: _copyText),
       RailButton(icon: Icons.file_download_outlined, tooltip: 'Download / export', onTap: () => _menu('export')),
@@ -1259,7 +1434,15 @@ class _EditorScreenState extends ConsumerState<EditorScreen> with WidgetsBinding
       scrollController: _scroll,
       hint: 'Write your prompt…  Try / for shortcuts, // for prompts, @ for links, {{ for variables.',
     );
-    if (zen) return editor;
+    if (zen) {
+      // A centred writing column on wide screens; the space above and below belongs to the fading bars.
+      return LayoutBuilder(
+        builder: (context, c) {
+          final side = c.maxWidth > kFocusMaxWidth ? (c.maxWidth - kFocusMaxWidth) / 2 : 0.0;
+          return Padding(padding: EdgeInsets.fromLTRB(side, kFocusTopInset, side, kFocusBottomInset), child: editor);
+        },
+      );
+    }
     return Padding(
       padding: const EdgeInsets.fromLTRB(10, 8, 10, 8),
       child: AnimatedContainer(

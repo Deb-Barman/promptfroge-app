@@ -21,6 +21,7 @@ import '../ui/screens/patterns_screen.dart';
 import '../ui/screens/settings_screen.dart';
 import '../ui/screens/shortcuts_screen.dart';
 import '../ui/screens/templates_screen.dart';
+import '../ui/screens/trash_screen.dart';
 import '../ui/screens/vault_setup_screen.dart';
 import '../ui/widgets/brand_logo.dart';
 import '../ui/widgets/pf_chrome.dart';
@@ -97,6 +98,7 @@ final routerProvider = Provider<GoRouter>((ref) {
       _chromePage('/graph', (s) => const GraphScreen()),
       _chromePage('/data', (s) => const DataScreen()),
       _chromePage('/date-search', (s) => const DateSearchScreen()),
+      _chromePage('/trash', (s) => const TrashScreen()),
     ],
   );
 
