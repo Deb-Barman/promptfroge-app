@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import '../state/device_settings.dart';
+import '../state/trash_provider.dart';
 import '../ui/onboarding.dart';
 import '../ui/quick_capture.dart';
 import '../ui/search_sheet.dart';
@@ -37,6 +38,7 @@ const List<_Item> _extra = [
   _Item(Icons.hub_outlined, 'Links graph', '/graph'),
   _Item(Icons.event_note_outlined, 'Search by date', '/date-search'),
   _Item(Icons.import_export, 'Import / Export', '/data'),
+  _Item(Icons.delete_outline, 'Trash', '/trash'),
 ];
 
 const _Item _settings = _Item(Icons.settings_outlined, 'Settings', '/settings');
@@ -51,7 +53,7 @@ class AppDrawer extends ConsumerWidget {
     if (it.route != currentPath) context.go(it.route);
   }
 
-  Widget _tile(BuildContext context, PfPalette p, _Item it) {
+  Widget _tile(BuildContext context, PfPalette p, _Item it, {int badge = 0}) {
     final selected = it.route == currentPath;
     return Padding(
       padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 1.5),
@@ -69,6 +71,12 @@ class AppDrawer extends ConsumerWidget {
               Expanded(
                 child: Text(it.label, style: TextStyle(fontSize: 15, fontWeight: selected ? FontWeight.w700 : FontWeight.w500, color: selected ? p.amber : p.text)),
               ),
+              if (badge > 0)
+                Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+                  decoration: BoxDecoration(color: p.red.withValues(alpha: 0.14), borderRadius: BorderRadius.circular(10)),
+                  child: Text(badge > 99 ? '99+' : '$badge', style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.w800, color: p.red)),
+                ),
             ]),
           ),
         ),
@@ -81,6 +89,7 @@ class AppDrawer extends ConsumerWidget {
     final p = context.pf;
     final ds = ref.watch(deviceSettingsProvider);
     final dark = Theme.of(context).brightness == Brightness.dark;
+    final trashCount = ref.watch(trashListProvider).valueOrNull?.length ?? 0;
     return Drawer(
       backgroundColor: p.surface,
       width: 292,
@@ -132,7 +141,7 @@ class AppDrawer extends ConsumerWidget {
             child: ListView(padding: const EdgeInsets.only(top: 4, bottom: 8), children: [
               for (final it in _main) _tile(context, p, it),
               Padding(padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 8), child: Divider(height: 1, color: p.border)),
-              for (final it in _extra) _tile(context, p, it),
+              for (final it in _extra) _tile(context, p, it, badge: it.route == '/trash' ? trashCount : 0),
               Padding(
                 padding: const EdgeInsets.fromLTRB(14, 8, 14, 0),
                 child: Wrap(spacing: 8, runSpacing: 8, children: [
