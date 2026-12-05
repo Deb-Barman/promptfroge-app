@@ -43,7 +43,37 @@ class TrashItem {
   final int deletedAt;
   final int chars;
   final int versionCount;
-  const TrashItem({required this.entryId, required this.kind, required this.title, required this.originalName, required this.deletedAt, required this.chars, required this.versionCount});
+
+  /// Id the entity had in the vault (empty for entries written by older versions).
+  final String itemId;
+
+  /// First words of the content, so the list can show what was deleted without opening every file
+  /// (empty for entries written by older versions; the preview sheet still loads the full text).
+  final String preview;
+
+  /// Word count of the content (0 for entries written by older versions).
+  final int words;
+  const TrashItem({
+    required this.entryId,
+    required this.kind,
+    required this.title,
+    required this.originalName,
+    required this.deletedAt,
+    required this.chars,
+    required this.versionCount,
+    this.itemId = '',
+    this.preview = '',
+    this.words = 0,
+  });
+
+  /// Whole days left before the automatic clean-up removes this entry, or null when auto-delete is off.
+  int? daysLeft(int retentionDays, {int? now}) {
+    if (retentionDays <= 0 || deletedAt <= 0) return null;
+    final expires = deletedAt + retentionDays * 86400000;
+    final left = expires - (now ?? Utils.nowMs());
+    if (left <= 0) return 0;
+    return (left / 86400000).ceil();
+  }
 }
 
 class _NoteStamp {
@@ -493,8 +523,10 @@ class VaultRepository {
     final now = Utils.nowMs();
     final entryId = '${now}__${kind}__${Utils.fileSafe(id)}';
     final base = '$kTrashDir/$entryId';
-    final meta = Frontmatter.parse(raw).meta;
+    final parsed = Frontmatter.parse(raw);
+    final meta = parsed.meta;
     final title = '${meta['title'] ?? meta['name'] ?? meta['trigger'] ?? _baseName(path)}';
+    final preview = Utils.truncate(parsed.body.replaceAll(RegExp(r'\s+'), ' ').trim(), 200);
     var versionCount = 0;
     if (kind == 'prompt') {
       final versions = (await fs.listEntries('$kVersionsDir/$id')).where((e) => e.path.endsWith('.md')).toList();
@@ -509,7 +541,17 @@ class VaultRepository {
     await fs.writeString('$base/item.md', raw);
     await fs.writeString(
         '$base/meta.json',
-        jsonEncode({'kind': kind, 'id': id, 'name': path.split('/').last, 'title': title, 'deletedAt': now, 'chars': raw.length, 'versions': versionCount}));
+        jsonEncode({
+          'kind': kind,
+          'id': id,
+          'name': path.split('/').last,
+          'title': title,
+          'deletedAt': now,
+          'chars': raw.length,
+          'versions': versionCount,
+          'preview': preview,
+          'words': Utils.countWords(parsed.body),
+        }));
     // Only now that the copy is safe is the original removed.
     await _removeFile(id);
     if (kind == 'prompt') {
@@ -558,6 +600,9 @@ class VaultRepository {
             deletedAt: m['deletedAt'] is num ? (m['deletedAt'] as num).toInt() : 0,
             chars: m['chars'] is num ? (m['chars'] as num).toInt() : 0,
             versionCount: m['versions'] is num ? (m['versions'] as num).toInt() : 0,
+            itemId: '${m['id'] ?? ''}',
+            preview: '${m['preview'] ?? ''}',
+            words: m['words'] is num ? (m['words'] as num).toInt() : 0,
           ));
         } catch (_) {
           // an unreadable entry is skipped, never fatal
@@ -606,6 +651,38 @@ class VaultRepository {
   }
 
   Future<void> deleteTrash(String entryId) => fs.deleteDir('$kTrashDir/$entryId');
+
+  /// The full saved text of a trashed item (front matter + body), for the preview. Null when the entry is gone.
+  Future<ParsedNote?> readTrashNote(String entryId) => _readNote('$kTrashDir/$entryId/item.md');
+
+  /// [restoreTrash] for many entries. Entries that cannot be restored are skipped, never fatal. Returns the titles
+  /// of the items that came back, in the order given. The caller rescans the vault once afterwards.
+  Future<List<String>> restoreTrashMany(Iterable<String> entryIds) async {
+    final titles = <String>[];
+    for (final id in entryIds) {
+      try {
+        final t = await restoreTrash(id);
+        if (t != null) titles.add(t);
+      } catch (_) {
+        // one broken entry must not stop the rest
+      }
+    }
+    return titles;
+  }
+
+  /// [deleteTrash] for many entries. Returns how many were attempted.
+  Future<int> deleteTrashMany(Iterable<String> entryIds) async {
+    var n = 0;
+    for (final id in entryIds) {
+      try {
+        await deleteTrash(id);
+        n++;
+      } catch (_) {
+        // keep going
+      }
+    }
+    return n;
+  }
 
   Future<int> emptyTrash() async {
     final dirs = await fs.listDirs(kTrashDir);
