@@ -49,6 +49,7 @@ const Map<String, String> kViewLabels = {
   '/graph': 'Graph',
   '/data': 'Import / Export',
   '/date-search': 'Search by date',
+  '/trash': 'Trash',
 };
 
 /// The app frame of the original web app: a 52px top bar (menu, logo, search, theme, export),
