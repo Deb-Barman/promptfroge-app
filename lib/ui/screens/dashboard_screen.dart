@@ -227,7 +227,7 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
                 _Quick(Icons.school_outlined, 'Learn', p.blue, () => context.go('/learn')),
                 _Quick(Icons.insights_outlined, 'Analytics', p.violet, () => context.go('/analytics')),
                 _Quick(Icons.import_export, 'Import / Export', p.green, () => context.go('/data')),
-                _Quick(Icons.delete_outline, 'Trash', p.red, () => showTrashSheet(context)),
+                _Quick(Icons.delete_outline, 'Trash', p.red, () => context.go('/trash')),
               ]),
             ),
 
