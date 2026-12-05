@@ -28,6 +28,7 @@ const List<_MoreItem> _items = [
   _MoreItem(Icons.hub_outlined, 'Links', '/graph', '[[wiki-link]] graph'),
   _MoreItem(Icons.event_note_outlined, 'Search by date', '/date-search', 'What changed on a day or range'),
   _MoreItem(Icons.import_export, 'Import / Export', '/data', 'Backup, restore, export'),
+  _MoreItem(Icons.delete_outline, 'Trash', '/trash', 'Restore deleted items'),
 ];
 
 /// AppBar action that opens the list of secondary screens.
