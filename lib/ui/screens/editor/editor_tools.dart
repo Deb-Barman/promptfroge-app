@@ -109,7 +109,7 @@ class _AnalyzeTab extends ConsumerWidget {
     if (text.trim().isEmpty) {
       return const EmptyState(icon: Icons.analytics_outlined, title: 'Nothing to analyze', body: 'Write some prompt text and the scores appear here.');
     }
-    final a = Analyzer.analyze(text, profileId: d.settings.scoringProfile);
+    final a = Analyzer.evaluate(text, profileId: d.settings.scoringProfile);
     final improvements = Analyzer.improve(text);
     final read = ReadabilityEngine.analyze(text);
     ref.watch(tokenizerProvider);
@@ -123,7 +123,7 @@ class _AnalyzeTab extends ConsumerWidget {
     final sectionTotal = sectionTokens.fold<int>(0, (a, b) => a + b.$2) == 0 ? 1 : sectionTokens.fold<int>(0, (a, b) => a + b.$2);
     final ctx = TokenEstimator.contextStatus(text, d.settings.selectedModel, d.settings.customModels);
     final blocks = d.prompts[host.promptId]?.blocks;
-    final dna = Analyzer.dnaProfile(text, blocks);
+    final dna = Analyzer.dnaFor(text, blocks);
     final profile = kScoringProfiles.firstWhere((x) => x.id == a.profileId, orElse: () => kScoringProfiles.first);
 
     return ListView(padding: const EdgeInsets.all(16), children: [

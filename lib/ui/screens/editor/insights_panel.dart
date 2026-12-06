@@ -7,6 +7,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../core/constants.dart';
 import '../../../core/util.dart';
 import '../../../domain/engines/analyzer.dart';
+import '../../../domain/engines/dna_registry.dart';
 import '../../../domain/engines/readability.dart';
 import '../../../domain/engines/search_engine.dart';
 import '../../../domain/engines/token_estimator.dart';
@@ -17,6 +18,7 @@ import '../../theme/app_theme.dart';
 import '../../widgets/common.dart';
 import '../../widgets/model_picker.dart';
 import '../../widgets/pf_chrome.dart';
+import '../dna_settings.dart';
 import 'editor_tools.dart' show formatVolumeCost;
 
 String _fmtCall(double c) => c == 0 ? '\$0' : (c < 0.01 ? '\$${c.toStringAsFixed(5)}' : '\$${c.toStringAsFixed(4)}');
@@ -63,6 +65,7 @@ class _EditorInsightsState extends ConsumerState<EditorInsights> {
   Timer? _slow;
   String _text = '';
   List<DnaEntry> _dna = const [];
+  int _dnaVersion = -1;
   AnalysisResult? _res;
   ReadabilityResult? _read;
   List<RelatedPrompt> _related = const [];
@@ -105,8 +108,9 @@ class _EditorInsightsState extends ConsumerState<EditorInsights> {
   void _applyFast() {
     final t = widget.controller.text;
     _text = t;
-    _dna = Analyzer.dnaProfile(t, widget.blocks);
-    _res = Analyzer.analyze(t, profileId: widget.profileId);
+    _dna = Analyzer.dnaFor(t, widget.blocks);
+    _dnaVersion = DnaRegistry.version;
+    _res = Analyzer.evaluate(t, profileId: widget.profileId);
     _read = ReadabilityEngine.analyze(t);
   }
 
@@ -141,7 +145,13 @@ class _EditorInsightsState extends ConsumerState<EditorInsights> {
     final p = context.pf;
     ref.watch(tokenizerProvider);
     final settings = ref.watch(vaultProvider.select((v) => v.data.settings));
+    if (_dnaVersion != DnaRegistry.version) {
+      // the user changed their DNA elements in Settings
+      _dna = Analyzer.dnaFor(_text, widget.blocks);
+      _dnaVersion = DnaRegistry.version;
+    }
     final dna = _dna;
+    final empty = _text.trim().isEmpty;
     final present = dna.where((e) => e.strength > 0).length;
     final res = _res;
     final read = _read;
@@ -159,7 +169,24 @@ class _EditorInsightsState extends ConsumerState<EditorInsights> {
         PfCard(
           padding: const EdgeInsets.all(16),
           child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-            const PfCardLabel('Prompt DNA'),
+            Row(children: [
+              const Expanded(child: PfCardLabel('Prompt DNA')),
+              Padding(
+                padding: const EdgeInsets.only(bottom: 10),
+                child: InkWell(
+                  borderRadius: BorderRadius.circular(8),
+                  onTap: () => showDnaElementsEditor(context),
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                    child: Row(mainAxisSize: MainAxisSize.min, children: [
+                      Icon(Icons.tune, size: 16, color: p.amber),
+                      const SizedBox(width: 4),
+                      Text('Customize', style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700, color: p.amber)),
+                    ]),
+                  ),
+                ),
+              ),
+            ]),
             ClipRRect(
               borderRadius: BorderRadius.circular(4),
               child: Row(children: [
@@ -167,7 +194,7 @@ class _EditorInsightsState extends ConsumerState<EditorInsights> {
               ]),
             ),
             const SizedBox(height: 8),
-            Text('$present of ${dna.length} elements present', style: TextStyle(fontSize: 12.5, color: p.textSecondary)),
+            Text(empty ? '${dna.length} elements to build with. They light up as you write.' : '$present of ${dna.length} elements present', style: TextStyle(fontSize: 12.5, color: p.textSecondary)),
             const SizedBox(height: 10),
             Wrap(spacing: 12, runSpacing: 6, children: [
               for (final e in dna)
@@ -186,7 +213,7 @@ class _EditorInsightsState extends ConsumerState<EditorInsights> {
             child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
               Row(children: [
                 const Expanded(child: PfCardLabel('Prompt Analyzer')),
-                Text('${res.overall}/100', style: TextStyle(fontSize: 14, fontWeight: FontWeight.w800, color: scoreColor(context, res.overall.toDouble()))),
+                if (!empty) Text('${res.overall}/100', style: TextStyle(fontSize: 14, fontWeight: FontWeight.w800, color: scoreColor(context, res.overall.toDouble()))),
               ]),
               PfSelect<String>(
                 value: kScoringProfiles.any((x) => x.id == widget.profileId) ? widget.profileId : 'default',
@@ -194,11 +221,21 @@ class _EditorInsightsState extends ConsumerState<EditorInsights> {
                 onChanged: widget.onProfile,
               ),
               const SizedBox(height: 14),
+              if (empty)
+                Padding(
+                  padding: const EdgeInsets.symmetric(vertical: 14),
+                  child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                    Icon(Icons.edit_note, size: 22, color: p.textTertiary),
+                    const SizedBox(width: 10),
+                    Expanded(child: Text('Nothing to score yet. Start writing and each score fills in as your prompt takes shape.', style: TextStyle(fontSize: 13, height: 1.45, color: p.textTertiary))),
+                  ]),
+                )
+              else
               for (final e in res.scores.entries)
                 Padding(
                   padding: const EdgeInsets.only(bottom: 9),
                   child: Row(children: [
-                    SizedBox(width: 92, child: Text(cap(e.key), style: TextStyle(fontSize: 12.5, color: p.textSecondary))),
+                    SizedBox(width: 104, child: FittedBox(fit: BoxFit.scaleDown, alignment: Alignment.centerLeft, child: Text(cap(e.key), maxLines: 1, style: TextStyle(fontSize: 12.5, color: p.textSecondary)))),
                     Expanded(
                       child: ClipRRect(
                         borderRadius: BorderRadius.circular(4),
@@ -208,7 +245,7 @@ class _EditorInsightsState extends ConsumerState<EditorInsights> {
                     SizedBox(width: 34, child: Text('${e.value}', textAlign: TextAlign.right, style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600, fontFamily: kMonoFallback.first, fontFamilyFallback: kMonoFallback))),
                   ]),
                 ),
-              if (res.issues.isNotEmpty) ...[
+              if (!empty && res.issues.isNotEmpty) ...[
                 const SizedBox(height: 4),
                 for (final i in res.issues.take(6))
                   Padding(

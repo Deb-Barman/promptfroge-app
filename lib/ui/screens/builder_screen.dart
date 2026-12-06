@@ -6,6 +6,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../app/shell.dart';
 import '../../core/constants.dart';
 import '../../core/util.dart';
+import '../../domain/engines/dna_registry.dart';
 import '../../domain/engines/template_engine.dart';
 import '../../domain/models.dart';
 import '../../state/vault_notifier.dart';
@@ -184,19 +185,22 @@ class _BuilderScreenState extends ConsumerState<BuilderScreen> {
     setState(() => b.color = v == kPfColorReset ? null : v);
   }
 
+  /// A block for a palette entry. The user's own DNA elements travel with their name and colour.
+  PromptBlock _blockFor(BlockType bt) => bt.id.startsWith('custom_') ? PromptBlock(type: bt.id, label: bt.label, color: bt.color) : PromptBlock(type: bt.id);
+
   Future<void> _addBlockSheet() async {
     await showPfSheet<void>(
       context,
       title: 'Add a block',
       builder: (ctx) => ListView(shrinkWrap: true, children: [
-        for (final bt in kBlockTypes)
+        for (final bt in DnaRegistry.activeBlockTypes)
           ListTile(
             leading: Container(width: 4, height: 28, color: pfColor(bt.color)),
             title: Text(bt.label),
             subtitle: Text(bt.placeholder, maxLines: 1, overflow: TextOverflow.ellipsis),
             onTap: () {
               Navigator.pop(ctx);
-              _addBlock(PromptBlock(type: bt.id));
+              _addBlock(_blockFor(bt));
             },
           ),
         ListTile(
@@ -293,7 +297,7 @@ class _BuilderScreenState extends ConsumerState<BuilderScreen> {
         SizedBox(
           height: 40,
           child: ListView(scrollDirection: Axis.horizontal, children: [
-            for (final bt in kBlockTypes) _PalettePill(label: bt.label, color: pfColor(bt.color), onTap: () => _addBlock(PromptBlock(type: bt.id))),
+            for (final bt in DnaRegistry.activeBlockTypes) _PalettePill(label: bt.label, color: pfColor(bt.color), onTap: () => _addBlock(_blockFor(bt))),
             _PalettePill(label: 'Your own', color: p.textSecondary, icon: Icons.add, onTap: _addCustom),
           ]),
         ),

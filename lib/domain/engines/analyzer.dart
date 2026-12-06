@@ -1,6 +1,7 @@
 import '../../core/constants.dart';
 import '../../core/util.dart';
 import '../models.dart';
+import 'dna_registry.dart';
 import 'template_engine.dart';
 
 class Issue {
@@ -241,6 +242,120 @@ class Analyzer {
       undefinedVars: undefinedVars,
       profileId: (profileId == null || profileId.isEmpty) ? 'default' : profileId,
     );
+  }
+
+  /// The score the app shows. It is [analyze] with one honest correction: a prompt cannot be good before it has
+  /// content. Nothing written scores 0 (not the baseline of an empty text), and anything under 12 words is scaled
+  /// down by how little there is, so "Act" no longer shows 35/100. From 12 words on it is exactly [analyze].
+  static AnalysisResult evaluate(String? text, {String? profileId}) {
+    final r = analyze(text, profileId: profileId);
+    if (r.wordCount >= 12) return r;
+    if (r.wordCount == 0) {
+      return AnalysisResult(
+        scores: {for (final k in r.scores.keys) k: 0},
+        overall: 0,
+        issues: const [Issue('warn', 'Nothing to score yet. Start writing and the analysis appears here.')],
+        has: r.has,
+        wordCount: 0,
+        undefinedVars: r.undefinedVars,
+        profileId: r.profileId,
+      );
+    }
+    final k = 0.2 + 0.8 * r.wordCount / 12;
+    final scores = {for (final e in r.scores.entries) e.key: _ci((e.value * k).round(), 0, 100)};
+    final w = _profile(profileId).weights;
+    final overallRaw = scores['clarity']! * w.clarity +
+        scores['context']! * w.context +
+        scores['specificity']! * w.specificity +
+        scores['structure']! * w.structure +
+        scores['constraints']! * w.constraints +
+        scores['output']! * w.output +
+        scores['ambiguity']! * w.ambiguity;
+    return AnalysisResult(
+      scores: scores,
+      overall: _ci(overallRaw.round(), 0, 100),
+      issues: r.issues,
+      has: r.has,
+      wordCount: r.wordCount,
+      undefinedVars: r.undefinedVars,
+      profileId: r.profileId,
+    );
+  }
+
+  static final Map<String, AnalysisResult> _results = <String, AnalysisResult>{};
+
+  /// [evaluate] for a saved prompt, remembered until the prompt (or the scoring profile) changes. Screens that score
+  /// a whole library (Analytics, Compare, the cards) share these results instead of each analysing everything again.
+  static AnalysisResult evaluateCached(Prompt p, String? profileId) {
+    final key = '${p.id}|${p.updatedAt}|${profileId ?? ''}';
+    final hit = _results.remove(key);
+    if (hit != null) {
+      _results[key] = hit;
+      return hit;
+    }
+    final r = evaluate(p.body, profileId: profileId);
+    _results[key] = r;
+    while (_results.length > 6000) {
+      _results.remove(_results.keys.first);
+    }
+    return r;
+  }
+
+  static final Map<String, RegExp> _dnaCache = <String, RegExp>{};
+
+  /// Matches an element in plain text: its own cue (built-ins), its keywords, or its "Label:" / "## Label" / "<label>" heading.
+  static RegExp _dnaMatcher(DnaElement e) {
+    final key = '${e.id}|${e.label}|${e.keywords.join('\u0001')}';
+    return _dnaCache.putIfAbsent(key, () {
+      if (_dnaCache.length > 200) _dnaCache.clear();
+      final parts = <String>[];
+      final label = RegExp.escape(e.label.trim());
+      if (label.isNotEmpty) parts.add(r'(?:^|\n)[ \t]*(?:#{1,6}[ \t]*|<|\*\*|\[)?' + label + r'(?:>|\*\*|\])?[ \t]*(?::|\r?\n|$)');
+      for (final raw in e.keywords) {
+        final kw = raw.trim();
+        if (kw.isEmpty) continue;
+        final esc = RegExp.escape(kw);
+        final lead = RegExp(r'^\w').hasMatch(kw) ? r'(?<![A-Za-z0-9_])' : '';
+        final tail = RegExp(r'\w$').hasMatch(kw) ? r'(?![A-Za-z0-9_])' : '';
+        parts.add('$lead$esc$tail');
+      }
+      final cue = cues[e.id];
+      if (cue != null) parts.add('(?:${cue.pattern})');
+      if (parts.isEmpty) return RegExp(r'(?!)');
+      return RegExp(parts.join('|'), caseSensitive: false, multiLine: true);
+    });
+  }
+
+  /// Prompt DNA for the elements in [DnaRegistry]: the built-in eleven as the user has set them up, plus their own.
+  /// (Strength 0..1.) With builder blocks the strength follows how much each block holds; plain text is matched by
+  /// cue words, keywords and headings.
+  static List<DnaEntry> dnaFor(String? text, List<PromptBlock>? blocks) {
+    final raw = text ?? '';
+    final elements = DnaRegistry.active;
+    final entries = <DnaEntry>[];
+    if (blocks != null && blocks.isNotEmpty) {
+      final byType = <String, PromptBlock>{};
+      for (final b in blocks) {
+        byType.putIfAbsent(b.type, () => b);
+      }
+      for (final e in elements) {
+        final block = byType[e.id];
+        final len = block != null ? block.text.trim().length : 0;
+        entries.add(DnaEntry(id: e.id, label: e.label, color: e.color, strength: len > 0 ? _cd(0.35 + len / 240, 0.35, 1.0) : 0.0));
+      }
+      final known = {for (final e in DnaRegistry.all) e.id};
+      for (final block in blocks) {
+        if (!block.type.startsWith('custom_') || known.contains(block.type)) continue;
+        final len = block.text.trim().length;
+        final label = (block.label == null || block.label!.isEmpty) ? 'Custom Section' : block.label!;
+        entries.add(DnaEntry(id: block.type, label: label, color: block.color ?? 0xFF9B7FE0, strength: _cd(0.35 + len / 240, 0.15, 1.0)));
+      }
+      return entries;
+    }
+    for (final e in elements) {
+      entries.add(DnaEntry(id: e.id, label: e.label, color: e.color, strength: raw.isNotEmpty && _dnaMatcher(e).hasMatch(raw) ? 0.75 : 0.0));
+    }
+    return entries;
   }
 
   /// Prompt DNA: one entry per built-in block type (strength 0..1), custom blocks appended.

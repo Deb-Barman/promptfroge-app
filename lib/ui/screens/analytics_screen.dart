@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -30,21 +32,52 @@ class _AnalyticsScreenState extends ConsumerState<AnalyticsScreen> {
   List<(Prompt, AnalysisResult)> _rows = const [];
   List<int> _bands = const [0, 0, 0, 0];
 
+  bool _computing = false;
+  double _progress = 0;
+
   void _compute(VaultState v) {
     if (_rev == v.revision && _summary != null) return;
-    final engine = ref.read(suggestionHubProvider).fresh(v);
-    final profile = v.data.settings.scoringProfile;
-    _summary = AnalyticsEngine.summary(v.data, engine, profileId: profile);
-    _insights = VaultInsights.compute(v.data, profileId: profile, withScores: false);
-    final active = v.data.prompts.values.where((x) => !x.archived && x.body.trim().isNotEmpty);
-    _rows = [for (final x in active) (x, Analyzer.analyze(x.body, profileId: profile))]..sort((a, b) => a.$2.overall.compareTo(b.$2.overall));
-    final bands = <int>[0, 0, 0, 0];
-    for (final r in _rows) {
-      final s = r.$2.overall;
-      bands[s < 40 ? 0 : (s < 60 ? 1 : (s < 80 ? 2 : 3))]++;
+    if (_computing) return;
+    unawaited(_run(v));
+  }
+
+  /// Scores the whole library a slice at a time (so 1000+ prompts never freeze the screen), then builds the summary
+  /// from those cached scores. Scores that are already known (library cards, Compare) cost nothing.
+  Future<void> _run(VaultState v) async {
+    _computing = true;
+    try {
+      final profile = v.data.settings.scoringProfile;
+      final all = v.data.prompts.values.where((x) => !x.archived && x.body.trim().isNotEmpty).toList();
+      final sw = Stopwatch()..start();
+      for (var i = 0; i < all.length; i++) {
+        Analyzer.evaluateCached(all[i], profile);
+        if (sw.elapsedMilliseconds > 8) {
+          await Future<void>.delayed(Duration.zero);
+          if (!mounted) return;
+          if (_summary == null) setState(() => _progress = (i + 1) / all.length);
+          sw.reset();
+        }
+      }
+      if (!mounted) return;
+      final engine = ref.read(suggestionHubProvider).fresh(v);
+      final summary = AnalyticsEngine.summary(v.data, engine, profileId: profile, scoreOf: (x) => Analyzer.evaluateCached(x, profile).overall);
+      final insights = VaultInsights.compute(v.data, profileId: profile, withScores: false);
+      final rows = [for (final x in all) (x, Analyzer.evaluateCached(x, profile))]..sort((a, b) => a.$2.overall.compareTo(b.$2.overall));
+      final bands = <int>[0, 0, 0, 0];
+      for (final r in rows) {
+        final s = r.$2.overall;
+        bands[s < 40 ? 0 : (s < 60 ? 1 : (s < 80 ? 2 : 3))]++;
+      }
+      setState(() {
+        _summary = summary;
+        _insights = insights;
+        _rows = rows;
+        _bands = bands;
+        _rev = v.revision;
+      });
+    } finally {
+      _computing = false;
     }
-    _bands = bands;
-    _rev = v.revision;
   }
 
   Color _scoreColor(PfPalette p, num s) => s >= 75 ? p.green : (s >= 50 ? p.amber : p.red);
@@ -65,6 +98,18 @@ class _AnalyticsScreenState extends ConsumerState<AnalyticsScreen> {
     final p = context.pf;
     final v = ref.watch(vaultProvider);
     _compute(v);
+    if (_summary == null || _insights == null) {
+      return Scaffold(
+        appBar: PfAppBar(title: const Text('Analytics'), subtitle: 'Scoring your library…'),
+        body: Center(
+          child: Column(mainAxisSize: MainAxisSize.min, children: [
+            SizedBox(width: 180, child: LinearProgressIndicator(value: _progress > 0 ? _progress : null, minHeight: 4)),
+            const SizedBox(height: 14),
+            Text(_progress > 0 ? '${(_progress * 100).round()}%' : 'Preparing…', style: TextStyle(color: p.textTertiary)),
+          ]),
+        ),
+      );
+    }
     final s = _summary!;
     final ins = _insights!;
     final mono = TextStyle(fontFamily: kMonoFallback.first, fontFamilyFallback: kMonoFallback);

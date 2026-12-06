@@ -110,7 +110,7 @@ class _HistoryScreenState extends ConsumerState<HistoryScreen> {
 
   // ------------------------------------------------------------------ helpers
 
-  int _score(PromptVersion v, String profileId) => _scoreCache.putIfAbsent('${v.promptId}-${v.versionNum}-${v.createdAt}', () => Analyzer.analyze(v.body, profileId: profileId).overall);
+  int _score(PromptVersion v, String profileId) => _scoreCache.putIfAbsent('${v.promptId}-${v.versionNum}-${v.createdAt}', () => Analyzer.evaluate(v.body, profileId: profileId).overall);
 
   ({int added, int removed}) _diff(String key, String before, String after) => _diffCache.putIfAbsent(key, () => diffCounts(before, after));
 

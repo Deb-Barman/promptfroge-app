@@ -17,7 +17,10 @@ class SuggestionPopup extends StatefulWidget {
 
   /// Shown instead of the list when a trigger (like `//`) has nothing to offer yet.
   final String? hint;
-  const SuggestionPopup({super.key, required this.items, required this.onPick, this.hint});
+
+  /// Shows a small ↵ on the best match: Enter inserts it.
+  final bool enterHint;
+  const SuggestionPopup({super.key, required this.items, required this.onPick, this.hint, this.enterHint = false});
 
   static const double hintHeight = 58;
   static const double rowHeight = 32;
@@ -99,6 +102,7 @@ class _SuggestionPopupState extends State<SuggestionPopup> {
                 child: Row(children: [
                   Expanded(child: Text(Utils.truncate(s.label.replaceAll('\n', ' '), 40), maxLines: 1, overflow: TextOverflow.ellipsis, style: mono)),
                   const SizedBox(width: 10),
+                  if (best && widget.enterHint) Padding(padding: const EdgeInsets.only(right: 5), child: Icon(Icons.keyboard_return, size: 13, color: p.amber)),
                   Text((s.src == 'snippet' ? 'shortcut' : s.src).toUpperCase(), style: TextStyle(fontSize: 9.5, letterSpacing: 0.9, fontWeight: FontWeight.w700, color: p.textTertiary)),
                 ]),
               ),

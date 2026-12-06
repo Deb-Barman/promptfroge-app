@@ -38,6 +38,9 @@ class DeviceSettings {
   /// Also offer next-word / phrase suggestions right after a space (like the web editor), not only while a word is half typed.
   final bool suggestAfterSpace;
 
+  /// Pressing Enter while the suggestion list is open inserts the best match instead of a new line.
+  final bool enterAccepts;
+
   /// When the last full backup was created (ms since epoch, 0 = never). Drives the backup reminder.
   final int lastBackupAt;
 
@@ -65,6 +68,7 @@ class DeviceSettings {
     this.wordCountWarning = 0,
     this.suggestionsEnabled = true,
     this.suggestAfterSpace = true,
+    this.enterAccepts = true,
     this.lastBackupAt = 0,
     this.analyzerLive = true,
     this.onboardingSeen = false,
@@ -86,6 +90,7 @@ class DeviceSettings {
     int? wordCountWarning,
     bool? suggestionsEnabled,
     bool? suggestAfterSpace,
+    bool? enterAccepts,
     int? lastBackupAt,
     bool? analyzerLive,
     bool? onboardingSeen,
@@ -106,6 +111,7 @@ class DeviceSettings {
         wordCountWarning: wordCountWarning ?? this.wordCountWarning,
         suggestionsEnabled: suggestionsEnabled ?? this.suggestionsEnabled,
         suggestAfterSpace: suggestAfterSpace ?? this.suggestAfterSpace,
+        enterAccepts: enterAccepts ?? this.enterAccepts,
         lastBackupAt: lastBackupAt ?? this.lastBackupAt,
         analyzerLive: analyzerLive ?? this.analyzerLive,
         onboardingSeen: onboardingSeen ?? this.onboardingSeen,
@@ -137,6 +143,7 @@ class DeviceSettingsNotifier extends Notifier<DeviceSettings> {
       wordCountWarning: _prefs.getInt('wordCountWarning') ?? 0,
       suggestionsEnabled: _prefs.getBool('suggestionsEnabled') ?? true,
       suggestAfterSpace: _prefs.getBool('suggestAfterSpace') ?? true,
+      enterAccepts: _prefs.getBool('enterAccepts') ?? true,
       lastBackupAt: _prefs.getInt('lastBackupAt') ?? 0,
       analyzerLive: _prefs.getBool('analyzerLive') ?? true,
       onboardingSeen: _prefs.getBool('onboardingSeen') ?? false,
@@ -160,6 +167,7 @@ class DeviceSettingsNotifier extends Notifier<DeviceSettings> {
     _prefs.setInt('wordCountWarning', s.wordCountWarning);
     _prefs.setBool('suggestionsEnabled', s.suggestionsEnabled);
     _prefs.setBool('suggestAfterSpace', s.suggestAfterSpace);
+    _prefs.setBool('enterAccepts', s.enterAccepts);
     _prefs.setInt('lastBackupAt', s.lastBackupAt);
     _prefs.setBool('analyzerLive', s.analyzerLive);
     _prefs.setBool('onboardingSeen', s.onboardingSeen);

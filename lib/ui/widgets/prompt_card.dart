@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 
 import '../../core/constants.dart';
@@ -34,8 +36,70 @@ int promptScore(Prompt p, String profileId) {
   final key = '${p.id}|${p.updatedAt}|$profileId';
   final hit = _scoreCache[key];
   if (hit != null) return hit;
-  if (_scoreCache.length > 800) _scoreCache.clear();
-  return _scoreCache[key] = Analyzer.analyze(p.body, profileId: profileId).overall;
+  if (_scoreCache.length > 8000) _scoreCache.clear();
+  return _scoreCache[key] = Analyzer.evaluateCached(p, profileId).overall;
+}
+
+/// The cached score, or null when it has not been worked out yet. Never computes anything.
+int? peekPromptScore(Prompt p, String profileId) => _scoreCache['${p.id}|${p.updatedAt}|$profileId'];
+
+class _ScoreJob {
+  final Prompt prompt;
+  final String profile;
+  final void Function(int score) done;
+  bool cancelled = false;
+  _ScoreJob(this.prompt, this.profile, this.done);
+}
+
+/// Works out card scores a few milliseconds at a time, newest request first, so fast scrolling through a huge library
+/// never stalls a frame on the analyzer. Cards that scroll away cancel their request.
+class ScoreQueue {
+  ScoreQueue._();
+  static final List<_ScoreJob> _jobs = [];
+  static bool _busy = false;
+
+  static _ScoreJob enqueue(Prompt p, String profile, void Function(int) done) {
+    final job = _ScoreJob(p, profile, done);
+    _jobs.add(job);
+    if (!_busy) {
+      _busy = true;
+      Timer(const Duration(milliseconds: 6), _step);
+    }
+    return job;
+  }
+
+  static void _step() {
+    final sw = Stopwatch()..start();
+    while (_jobs.isNotEmpty && sw.elapsedMilliseconds < 5) {
+      final j = _jobs.removeLast();
+      if (j.cancelled) continue;
+      j.done(promptScore(j.prompt, j.profile));
+    }
+    if (_jobs.isNotEmpty) {
+      Timer(const Duration(milliseconds: 4), _step);
+    } else {
+      _busy = false;
+    }
+  }
+}
+
+class _CardMeta {
+  final String preview;
+  final int words;
+  const _CardMeta(this.preview, this.words);
+}
+
+final Map<String, _CardMeta> _metaCache = {};
+final RegExp _ws = RegExp(r'\s+');
+
+/// The two-line preview and word count of a card, worked out once per edit and from only the start of the text.
+_CardMeta _metaFor(Prompt p) {
+  final key = '${p.id}|${p.updatedAt}';
+  final hit = _metaCache[key];
+  if (hit != null) return hit;
+  if (_metaCache.length > 6000) _metaCache.clear();
+  final head = p.body.length > 500 ? p.body.substring(0, 500) : p.body;
+  return _metaCache[key] = _CardMeta(head.trim().replaceAll(_ws, ' '), Utils.countWords(p.body));
 }
 
 /// A prompt as a card. With [actions] it becomes the full library card: score badge, "date · words · used"
@@ -67,6 +131,7 @@ class PromptCard extends StatelessWidget {
     final cat = categoryById(prompt.category);
     final st = statusById(prompt.status);
     final rich = actions != null && !selectionMode;
+    final meta = _metaFor(prompt);
     return PfCard(
       onTap: onTap,
       onLongPress: onLongPress,
@@ -94,9 +159,9 @@ class PromptCard extends StatelessWidget {
               child: Padding(padding: const EdgeInsets.all(4), child: Icon(Icons.more_vert, size: 20, color: p.textTertiary)),
             ),
         ]),
-        if (prompt.body.trim().isNotEmpty) ...[
+        if (meta.preview.isNotEmpty) ...[
           const SizedBox(height: 6),
-          Text(prompt.body.trim().replaceAll(RegExp(r'\s+'), ' '), maxLines: 2, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 13, height: 1.35, color: p.textSecondary)),
+          Text(meta.preview, maxLines: 2, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 13, height: 1.35, color: p.textSecondary)),
         ],
         const SizedBox(height: 10),
         Wrap(spacing: 6, runSpacing: 4, crossAxisAlignment: WrapCrossAlignment.center, children: [
@@ -108,7 +173,7 @@ class PromptCard extends StatelessWidget {
         ]),
         if (rich) ...[
           const SizedBox(height: 10),
-          _MetaRow(prompt: prompt, profileId: actions!.profileId),
+          _MetaRow(prompt: prompt, profileId: actions!.profileId, words: meta.words),
           const SizedBox(height: 8),
           _ActionRow(prompt: prompt, actions: actions!),
         ],
@@ -117,17 +182,55 @@ class PromptCard extends StatelessWidget {
   }
 }
 
-class _MetaRow extends StatelessWidget {
+class _MetaRow extends StatefulWidget {
   final Prompt prompt;
   final String profileId;
-  const _MetaRow({required this.prompt, required this.profileId});
+  final int words;
+  const _MetaRow({required this.prompt, required this.profileId, required this.words});
+
+  @override
+  State<_MetaRow> createState() => _MetaRowState();
+}
+
+class _MetaRowState extends State<_MetaRow> {
+  int? _score;
+  _ScoreJob? _job;
+
+  @override
+  void initState() {
+    super.initState();
+    _load();
+  }
+
+  @override
+  void didUpdateWidget(_MetaRow old) {
+    super.didUpdateWidget(old);
+    if (old.prompt.id != widget.prompt.id || old.prompt.updatedAt != widget.prompt.updatedAt || old.profileId != widget.profileId) _load();
+  }
+
+  @override
+  void dispose() {
+    _job?.cancelled = true;
+    super.dispose();
+  }
+
+  void _load() {
+    _job?.cancelled = true;
+    _score = peekPromptScore(widget.prompt, widget.profileId);
+    if (_score == null) {
+      _job = ScoreQueue.enqueue(widget.prompt, widget.profileId, (v) {
+        if (mounted) setState(() => _score = v);
+      });
+    }
+  }
 
   @override
   Widget build(BuildContext context) {
     final p = context.pf;
-    final score = promptScore(prompt, profileId);
-    final c = scoreColor(context, score);
-    final words = Utils.countWords(prompt.body);
+    final prompt = widget.prompt;
+    final score = _score;
+    final c = score == null ? p.textTertiary : scoreColor(context, score);
+    final words = widget.words;
     return Row(children: [
       Tooltip(
         message: 'Analyzer score',
@@ -136,7 +239,7 @@ class _MetaRow extends StatelessWidget {
           padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
           alignment: Alignment.center,
           decoration: BoxDecoration(color: c.withValues(alpha: 0.14), borderRadius: BorderRadius.circular(8), border: Border.all(color: c.withValues(alpha: 0.55))),
-          child: Text('$score', style: TextStyle(fontSize: 13, fontWeight: FontWeight.w800, color: c)),
+          child: Text(score == null ? '··' : '$score', style: TextStyle(fontSize: 13, fontWeight: FontWeight.w800, color: c)),
         ),
       ),
       const SizedBox(width: 10),
