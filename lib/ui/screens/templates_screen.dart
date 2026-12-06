@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../app/shell.dart';
 import '../../core/constants.dart';
+import '../../core/lru_cache.dart';
 import '../../core/util.dart';
 import '../../domain/engines/template_engine.dart';
 import '../../domain/models.dart';
@@ -15,6 +16,11 @@ import '../widgets/groups_ui.dart';
 import '../new_template_dialog.dart';
 
 /// Templates: reusable prompts with {{variables}}. (Shortcuts, the /trigger text expansions, have their own screen.)
+final LruCache<List<String>> _varsCache = LruCache<List<String>>(4000);
+final LruCache<String> _previewCache = LruCache<String>(4000);
+final LruCache<String> _hayCache = LruCache<String>(4000);
+final RegExp _wsRe = RegExp(r'\s+');
+
 class TemplatesScreen extends ConsumerStatefulWidget {
   const TemplatesScreen({super.key});
 
@@ -83,7 +89,7 @@ class _TemplatesScreenState extends ConsumerState<TemplatesScreen> {
     final templates = d.templates.values.where((t) {
       if (_cat != 'all' && t.category != _cat) return false;
       if (group != null && !group.memberIds.contains(t.id)) return false;
-      return q.isEmpty || '${t.name} ${t.body}'.toLowerCase().contains(q);
+      return q.isEmpty || _hayCache.getOrPut('${t.id}|${t.updatedAt}', () => '${t.name} ${t.body}'.toLowerCase()).contains(q);
     }).toList()
       ..sort((a, b) => b.updatedAt.compareTo(a.updatedAt));
 
@@ -121,7 +127,7 @@ class _TemplatesScreenState extends ConsumerState<TemplatesScreen> {
     Widget selectMark(bool selected) => Padding(padding: const EdgeInsets.only(right: 10, top: 2), child: Icon(selected ? Icons.check_circle : Icons.radio_button_unchecked, size: 20, color: selected ? p.amber : p.textTertiary));
 
     Widget templateCard(Template t) {
-      final vars = TemplateEngine.extractVariables(t.body);
+      final vars = _varsCache.getOrPut('${t.id}|${t.updatedAt}', () => TemplateEngine.extractVariables(t.body));
       final selected = _sel.contains(t.id);
       final cat = categoryById(t.category);
       return PfCard(
@@ -185,7 +191,7 @@ class _TemplatesScreenState extends ConsumerState<TemplatesScreen> {
           const SizedBox(height: 8),
           Padding(
             padding: const EdgeInsets.only(right: 8),
-            child: Text(Utils.truncate(t.body.replaceAll(RegExp(r'\s+'), ' '), 200), maxLines: 2, overflow: TextOverflow.ellipsis, style: mono.copyWith(color: p.textTertiary, fontSize: 12.5, height: 1.5)),
+            child: Text(_previewCache.getOrPut('${t.id}|${t.updatedAt}', () => Utils.truncate((t.body.length > 500 ? t.body.substring(0, 500) : t.body).replaceAll(_wsRe, ' '), 200)), maxLines: 2, overflow: TextOverflow.ellipsis, style: mono.copyWith(color: p.textTertiary, fontSize: 12.5, height: 1.5)),
           ),
           if (vars.isNotEmpty) ...[
             const SizedBox(height: 10),

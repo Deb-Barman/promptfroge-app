@@ -43,7 +43,7 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen> {
   String? _groupId;
   final Set<String> _selected = {};
   final ScrollController _scroll = ScrollController();
-  int _perPage = 50; // 0 = all
+  int _perPage = 0; // 0 = one continuous list (only the rows on screen are built, like a RecyclerView)
   int _page = 0;
   String _sig = '';
 
@@ -82,8 +82,51 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen> {
 
   VaultNotifier get _vault => ref.read(vaultProvider.notifier);
 
+  // The filtered / sorted list, the tag list and the category counts are only recomputed when the prompts, the groups or
+  // a filter really change. Selecting a card, opening a menu or an unrelated vault change must not re-scan 1000+ prompts.
+  Object? _memoPrompts;
+  Object? _memoGroups;
+  String _memoSig = '';
+  List<Prompt> _memoList = const [];
+  List<String> _memoTags = const [];
+  Map<String, int> _memoCats = const {};
+  Object? _memoStatsPrompts;
+  bool _memoStatsArchived = false;
+  final Map<String, String> _hay = <String, String>{};
+
+  List<Prompt> _filteredMemo(VaultData d) {
+    final sig = '$_query|$_category|$_tag|$_favOnly|$_showArchived|$_sort|$_groupId';
+    if (identical(_memoPrompts, d.prompts) && identical(_memoGroups, d.groups) && sig == _memoSig) return _memoList;
+    _memoPrompts = d.prompts;
+    _memoGroups = d.groups;
+    _memoSig = sig;
+    return _memoList = _filtered(d);
+  }
+
+  void _refreshStats(VaultData d) {
+    if (identical(_memoStatsPrompts, d.prompts) && _memoStatsArchived == _showArchived) return;
+    _memoStatsPrompts = d.prompts;
+    _memoStatsArchived = _showArchived;
+    _memoTags = <String>{for (final x in d.prompts.values) ...x.tags}.toList()..sort();
+    final counts = <String, int>{};
+    for (final x in d.prompts.values) {
+      if (x.archived == _showArchived) counts[x.category] = (counts[x.category] ?? 0) + 1;
+    }
+    _memoCats = counts;
+  }
+
+  /// Lower-cased searchable text of a prompt, built once per edit instead of once per keystroke.
+  String _hayOf(Prompt p) {
+    final key = '${p.id}|${p.updatedAt}';
+    final hit = _hay[key];
+    if (hit != null) return hit;
+    if (_hay.length > 6000) _hay.clear();
+    return _hay[key] = '${p.title} ${p.body} ${p.tags.join(' ')} ${p.category}'.toLowerCase();
+  }
+
   List<Prompt> _filtered(VaultData d) {
     final q = _query.trim().toLowerCase();
+    final terms = q.isEmpty ? const <String>[] : Utils.tokenize(q);
     final group = _groupId == null ? null : d.groups[_groupId];
     var list = d.prompts.values.where((p) {
       if (p.archived != _showArchived) return false;
@@ -91,9 +134,9 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen> {
       if (_tag.isNotEmpty && !p.tags.contains(_tag)) return false;
       if (_favOnly && !p.favorite) return false;
       if (group != null && !group.memberIds.contains(p.id)) return false;
-      if (q.isNotEmpty) {
-        final hay = '${p.title} ${p.body} ${p.tags.join(' ')} ${p.category}'.toLowerCase();
-        for (final t in Utils.tokenize(q)) {
+      if (terms.isNotEmpty) {
+        final hay = _hayOf(p);
+        for (final t in terms) {
           if (!hay.contains(t)) return false;
         }
       }
@@ -369,12 +412,10 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen> {
     final vault = ref.watch(vaultProvider);
     final d = vault.data;
     final p = context.pf;
-    final list = _filtered(d);
-    final tags = <String>{for (final x in d.prompts.values) ...x.tags}.toList()..sort();
-    final catCounts = <String, int>{};
-    for (final x in d.prompts.values) {
-      if (x.archived == _showArchived) catCounts[x.category] = (catCounts[x.category] ?? 0) + 1;
-    }
+    final list = _filteredMemo(d);
+    _refreshStats(d);
+    final tags = _memoTags;
+    final catCounts = _memoCats;
     final libGroups = d.groups.values.where((g) => g.kind == 'library').toList();
     final filtersActive = _tag.isNotEmpty || _favOnly || _groupId != null || _category != 'all' || _query.isNotEmpty;
 
@@ -550,7 +591,7 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen> {
                     width: 132,
                     child: PfSelect<int>(
                       value: _perPage,
-                      options: const [MapEntry(25, '25 per page'), MapEntry(50, '50 per page'), MapEntry(100, '100 per page'), MapEntry(0, 'Show all')],
+                      options: const [MapEntry(0, 'Scroll all'), MapEntry(25, '25 per page'), MapEntry(50, '50 per page'), MapEntry(100, '100 per page')],
                       onChanged: (v) => setState(() {
                         _perPage = v;
                         _page = 0;
@@ -591,10 +632,17 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen> {
               padding: const EdgeInsets.fromLTRB(16, 0, 16, 28),
               sliver: SliverList.separated(
                 itemCount: pageItems.length,
+                addAutomaticKeepAlives: false,
+                findChildIndexCallback: (key) {
+                  if (key is! ValueKey<String>) return null;
+                  final i = pageItems.indexWhere((e) => e.id == key.value);
+                  return i < 0 ? null : i;
+                },
                 separatorBuilder: (_, __) => const SizedBox(height: 12),
                 itemBuilder: (c, i) {
                   final x = pageItems[i];
                   return PromptCard(
+                    key: ValueKey<String>(x.id),
                     prompt: x,
                     selected: _selected.contains(x.id),
                     selectionMode: _selecting,

@@ -8,6 +8,7 @@ import '../../domain/models.dart';
 import '../../state/device_settings.dart';
 import '../../state/vault_notifier.dart';
 import '../more_menu.dart';
+import 'dna_settings.dart';
 import '../theme/app_theme.dart';
 import '../onboarding.dart';
 import '../widgets/pf_chrome.dart';
@@ -158,6 +159,15 @@ class SettingsScreen extends ConsumerWidget {
         ),
         SwitchListTile(contentPadding: EdgeInsets.zero, title: const Text('Suggestions while typing'), subtitle: const Text('Shortcuts (/), prompts (//), links (@), variables ({{) and phrases learned from your own prompts'), value: ds.suggestionsEnabled, onChanged: (v) => dev.update(ds.copyWith(suggestionsEnabled: v))),
         SwitchListTile(contentPadding: EdgeInsets.zero, title: const Text('Suggest after a space'), subtitle: const Text('Offer likely next words and phrases as soon as you type a space'), value: ds.suggestAfterSpace, onChanged: ds.suggestionsEnabled ? (v) => dev.update(ds.copyWith(suggestAfterSpace: v)) : null),
+        SwitchListTile(contentPadding: EdgeInsets.zero, title: const Text('Enter inserts the suggestion'), subtitle: const Text('While the suggestion list is open, Enter writes the best match instead of starting a new line'), value: ds.enterAccepts, onChanged: ds.suggestionsEnabled ? (v) => dev.update(ds.copyWith(enterAccepts: v)) : null),
+        ListTile(
+          contentPadding: EdgeInsets.zero,
+          leading: Icon(Icons.hub_outlined, color: p.amber),
+          title: const Text('Prompt DNA elements'),
+          subtitle: Text('${dnaSummary()} · add, edit, reorder or hide the elements the DNA strip tracks'),
+          trailing: const Icon(Icons.chevron_right),
+          onTap: () => showDnaElementsEditor(context),
+        ),
         SwitchListTile(contentPadding: EdgeInsets.zero, title: const Text('Live analyzer score'), subtitle: const Text('Shows the prompt score under the editor as you type'), value: ds.analyzerLive, onChanged: (v) => dev.update(ds.copyWith(analyzerLive: v))),
         dropdown<String>(
           label: 'Autosave',

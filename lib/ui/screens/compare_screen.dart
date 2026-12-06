@@ -61,7 +61,6 @@ class _CompareScreenState extends ConsumerState<CompareScreen> {
   bool? _pickerOpen; // null = automatic (open until two are picked)
   String? _pairA;
   String? _pairB;
-  final Map<String, AnalysisResult> _cache = {};
 
   @override
   void dispose() {
@@ -70,9 +69,7 @@ class _CompareScreenState extends ConsumerState<CompareScreen> {
   }
 
   AnalysisResult _analysis(Prompt x, String profile) {
-    final key = '${x.id}|${x.updatedAt}|$profile';
-    if (_cache.length > 400) _cache.clear();
-    return _cache.putIfAbsent(key, () => Analyzer.analyze(x.body, profileId: profile));
+    return Analyzer.evaluateCached(x, profile);
   }
 
   void _set(List<String> ids) => ref.read(compareSelectionProvider.notifier).state = ids;

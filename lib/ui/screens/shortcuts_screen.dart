@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../app/shell.dart';
+import '../../core/lru_cache.dart';
 import '../../core/util.dart';
 import '../../domain/engines/bulk_import.dart';
 import '../../domain/engines/token_estimator.dart';
@@ -47,6 +48,10 @@ const List<_Starter> _kStarters = [
 ];
 
 enum _Sort { az, used, recent }
+
+typedef _ShortcutFacts = ({int lines, int tokens, bool vars, String preview});
+final LruCache<_ShortcutFacts> _factsCache = LruCache<_ShortcutFacts>(4000);
+final RegExp _varRe = RegExp(r'\{\{[^}]+\}\}');
 
 class ShortcutsScreen extends ConsumerStatefulWidget {
   const ShortcutsScreen({super.key});
@@ -190,9 +195,10 @@ class _ShortcutsScreenState extends ConsumerState<ShortcutsScreen> {
 
     Widget card(Snippet s) {
       final selected = _sel.contains(s.id);
-      final lines = '\n'.allMatches(s.body).length + 1;
-      final tokens = TokenEstimator.estimateTokens(s.body, 'generic', const []);
-      final hasVars = RegExp(r'\{\{[^}]+\}\}').hasMatch(s.body);
+      final facts = _factsCache.getOrPut('${s.id}|${s.updatedAt}', () => (lines: '\n'.allMatches(s.body).length + 1, tokens: TokenEstimator.estimateTokens(s.body, 'generic', const []), vars: _varRe.hasMatch(s.body), preview: s.body.trim().length > 400 ? s.body.trim().substring(0, 400) : s.body.trim()));
+      final lines = facts.lines;
+      final tokens = facts.tokens;
+      final hasVars = facts.vars;
       return PfCard(
         padding: const EdgeInsets.fromLTRB(14, 12, 6, 12),
         onTap: _selecting ? () => _toggle(s.id) : () => _edit(s),
@@ -217,7 +223,7 @@ class _ShortcutsScreenState extends ConsumerState<ShortcutsScreen> {
                 if (hasVars) Padding(padding: const EdgeInsets.only(left: 8), child: Icon(Icons.data_object, size: 15, color: p.textTertiary)),
               ]),
               const SizedBox(height: 9),
-              Text(s.body.trim().isEmpty ? '(empty)' : s.body.trim(), maxLines: 3, overflow: TextOverflow.ellipsis, style: mono.copyWith(color: p.textSecondary, fontSize: 12.5, height: 1.5)),
+              Text(facts.preview.isEmpty ? '(empty)' : facts.preview, maxLines: 3, overflow: TextOverflow.ellipsis, style: mono.copyWith(color: p.textSecondary, fontSize: 12.5, height: 1.5)),
               const SizedBox(height: 9),
               Text('${s.useCount == 0 ? 'Not used yet' : 'Used ${s.useCount}×'} · $lines ${lines == 1 ? 'line' : 'lines'} · ~$tokens tok', style: mono.copyWith(fontSize: 11.5, color: p.textTertiary)),
             ]),
