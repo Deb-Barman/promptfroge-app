@@ -45,7 +45,8 @@ class AnalyticsEngine {
 
   static const _weekdays = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
 
-  static AnalyticsSummary summary(VaultData d, SuggestionEngine se, {String? profileId}) {
+  /// [scoreOf] lets a caller supply (cached) prompt scores; without it every prompt is analysed here.
+  static AnalyticsSummary summary(VaultData d, SuggestionEngine se, {String? profileId, int Function(Prompt)? scoreOf}) {
     final active = d.prompts.values.where((p) => !p.archived).toList();
     var totalWords = 0;
     var scoreSum = 0;
@@ -57,7 +58,7 @@ class AnalyticsEngine {
       byCat[p.category] = (byCat[p.category] ?? 0) + 1;
       byStatus[p.status] = (byStatus[p.status] ?? 0) + 1;
       if (p.body.trim().isNotEmpty) {
-        scoreSum += Analyzer.analyze(p.body, profileId: profileId).overall;
+        scoreSum += scoreOf != null ? scoreOf(p) : Analyzer.analyze(p.body, profileId: profileId).overall;
         scored++;
       }
     }
