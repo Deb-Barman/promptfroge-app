@@ -631,6 +631,49 @@ class ChallengeAttempt {
       );
 }
 
+/// One element of the Prompt DNA strip (Role, Context, ... or one the user added in Settings).
+///
+/// Built-in elements keep their id; the user can rename, recolour, reorder, hide and re-word them.
+/// Custom elements get an id starting with `custom_`, which is also the block type the Builder uses for them.
+class DnaElement {
+  final String id;
+  String label;
+  int color;
+
+  /// Text inserted by the "+ Label" chip in the editor ('' = "Label:" plus a new line).
+  String seed;
+
+  /// Words that tell the DNA strip this element is present in plain text (besides its "Label:" heading).
+  List<String> keywords;
+  bool enabled;
+  final bool builtin;
+
+  DnaElement({required this.id, required this.label, required this.color, this.seed = '', List<String>? keywords, this.enabled = true, this.builtin = false})
+      : keywords = keywords ?? <String>[];
+
+  DnaElement clone() => DnaElement(id: id, label: label, color: color, seed: seed, keywords: List<String>.of(keywords), enabled: enabled, builtin: builtin);
+
+  Map<String, dynamic> toMap() => {
+        'id': id,
+        'label': label,
+        'color': color,
+        if (seed.isNotEmpty) 'seed': seed,
+        if (keywords.isNotEmpty) 'keywords': keywords,
+        if (!enabled) 'enabled': false,
+        if (builtin) 'builtin': true,
+      };
+
+  factory DnaElement.fromMap(Map<String, dynamic> m) => DnaElement(
+        id: _s(m['id'], 'custom_${Utils.uid('dna')}'),
+        label: _s(m['label'], 'Element'),
+        color: m['color'] is num ? (m['color'] as num).toInt() : (_hexColor(m['color']) ?? 0xFF9B7FE0),
+        seed: _s(m['seed']),
+        keywords: m['keywords'] is List ? (m['keywords'] as List).map((e) => '$e'.trim()).where((e) => e.isNotEmpty).toList() : <String>[],
+        enabled: m['enabled'] != false,
+        builtin: m['builtin'] == true,
+      );
+}
+
 class VaultSettings {
   String selectedModel;
   String scoringProfile;
@@ -651,6 +694,9 @@ class VaultSettings {
   /// Hide the built-in models from the model lists (custom models are always shown).
   bool hideBuiltinModels;
 
+  /// The user's Prompt DNA elements (null = the built-in eleven, unchanged).
+  List<DnaElement>? dnaElements;
+
   VaultSettings({
     this.selectedModel = 'claude',
     this.scoringProfile = 'default',
@@ -662,6 +708,7 @@ class VaultSettings {
     this.volumeCallsPerMonth = 1000,
     this.defaultCategory = 'custom',
     this.hideBuiltinModels = false,
+    this.dnaElements,
   })  : customModels = customModels ?? <CustomModel>[],
         challengeProgress = challengeProgress ?? <String, bool>{},
         challengeAttempts = challengeAttempts ?? <String, ChallengeAttempt>{};
@@ -677,6 +724,7 @@ class VaultSettings {
         volumeCallsPerMonth: volumeCallsPerMonth,
         defaultCategory: defaultCategory,
         hideBuiltinModels: hideBuiltinModels,
+        dnaElements: dnaElements?.map((e) => e.clone()).toList(),
       );
 
   Map<String, dynamic> toMap() => {
@@ -690,6 +738,7 @@ class VaultSettings {
         'volumeCallsPerMonth': volumeCallsPerMonth,
         'defaultCategory': defaultCategory,
         'hideBuiltinModels': hideBuiltinModels,
+        if (dnaElements != null) 'dnaElements': dnaElements!.map((e) => e.toMap()).toList(),
       };
 
   factory VaultSettings.fromMap(Map<String, dynamic> m) {
@@ -720,6 +769,7 @@ class VaultSettings {
       volumeCallsPerMonth: _i(m['volumeCallsPerMonth'], 1000).clamp(1, 1000000000),
       defaultCategory: _s(m['defaultCategory'], 'custom'),
       hideBuiltinModels: m['hideBuiltinModels'] == true,
+      dnaElements: m['dnaElements'] is List ? (m['dnaElements'] as List).whereType<Map>().map((e) => DnaElement.fromMap(Map<String, dynamic>.from(e))).toList() : null,
     );
   }
 }
