@@ -27,6 +27,7 @@ import '../../widgets/model_picker.dart';
 import '../shortcuts_screen.dart' show normalizeShortcutTrigger;
 import '../compare_screen.dart' show compareSelectionProvider;
 import 'code_editor.dart';
+import '../dna_settings.dart';
 import 'editor_commands.dart';
 import 'editor_tools.dart';
 import 'focus_mode.dart';
@@ -299,6 +300,8 @@ class _EditorScreenState extends ConsumerState<EditorScreen> with WidgetsBinding
   void _onBodyChanged() {
     // The controller notifies for selection moves too; only text edits dirty the doc.
     if (_body.text != _lastSeenText) {
+      // Enter with the suggestion list open writes the best match instead of a line break.
+      if (_tryEnterAccept(_lastSeenText)) return;
       _lastSeenText = _body.text;
       _syncWords();
       _zenTyped();
@@ -465,7 +468,7 @@ class _EditorScreenState extends ConsumerState<EditorScreen> with WidgetsBinding
     _scoreTimer = Timer(const Duration(milliseconds: 500), () {
       if (!mounted) return;
       final t = _body.text;
-      final v = t.trim().isEmpty ? null : Analyzer.analyze(t, profileId: ref.read(vaultProvider).data.settings.scoringProfile).overall.round();
+      final v = t.trim().isEmpty ? null : Analyzer.evaluate(t, profileId: ref.read(vaultProvider).data.settings.scoringProfile).overall.round();
       if (v != _liveScore) setState(() => _liveScore = v);
     });
   }
@@ -607,13 +610,40 @@ class _EditorScreenState extends ConsumerState<EditorScreen> with WidgetsBinding
     setState(() => _suggestions = items);
   }
 
-  void _acceptSuggestion(SuggestionItem s) {
+  /// The soft keyboard's Enter arrives as an inserted line break. When the list is open and that break is the only
+  /// change, take it back and insert the best suggestion at the caret instead.
+  bool _tryEnterAccept(String previous) {
+    if (_suggestions.isEmpty || !ref.read(deviceSettingsProvider).enterAccepts) return false;
+    final t = _body.text;
+    final sel = _body.selection;
+    if (!sel.isValid || !sel.isCollapsed) return false;
+    final i = sel.baseOffset;
+    if (i < 1 || i > t.length || t.codeUnitAt(i - 1) != 10) return false;
+    if (t.length != previous.length + 1 || t.substring(0, i - 1) + t.substring(i) != previous) return false;
+    final best = _suggestions.first;
+    if ((best.src == 'word' || best.src == 'phrase') && best.matchLen > 0) {
+      // the word is already complete: Enter is just a new line
+      final typed = previous.substring((i - 1 - best.matchLen).clamp(0, i - 1), i - 1);
+      if (typed.toLowerCase() == best.text.toLowerCase()) return false;
+    }
+    _lastSeenText = previous;
+    _body.value = TextEditingValue(text: previous, selection: TextSelection.collapsed(offset: i - 1));
+    _acceptSuggestion(best, viaEnter: true);
+    return true;
+  }
+
+  void _acceptSuggestion(SuggestionItem s, {bool viaEnter = false}) {
     final t = _body.text;
     final start = _sugReplaceStart.clamp(0, t.length);
     final end = _sugReplaceEnd.clamp(start, t.length);
     // word completion replaces the typed prefix; per-item matchLen can differ from the first item's
     final replaceStart = (s.src == 'word' || s.src == 'phrase') ? (end - s.matchLen).clamp(0, end) : start;
-    final ins = '${s.text}$_sugSuffix';
+    var ins = '${s.text}$_sugSuffix';
+    if (viaEnter && (s.src == 'word' || s.src == 'phrase') && !RegExp(r'\s$').hasMatch(ins)) {
+      // keep typing flowing: a space after the word, unless one (or punctuation) already follows
+      final after = end < t.length ? t[end] : '';
+      if (after.isEmpty || RegExp(r'[A-Za-z0-9]').hasMatch(after)) ins += ' ';
+    }
     final next = t.replaceRange(replaceStart, end, ins);
     _noSuggestOnce = true;
     _body.value = TextEditingValue(text: next, selection: TextSelection.collapsed(offset: replaceStart + ins.length));
@@ -1219,6 +1249,8 @@ class _EditorScreenState extends ConsumerState<EditorScreen> with WidgetsBinding
       EditorCommand(group: 'Write', label: 'Editor tools', icon: Icons.auto_fix_high, hint: 'Clean, improve, convert, security check, copy as…', run: () async {
         await showEditorTools(context, this);
       }),
+      EditorCommand(group: 'Write', label: 'Customize DNA elements', icon: Icons.hub_outlined, hint: 'Add, edit, reorder or hide what the DNA strip tracks', run: () => showDnaElementsEditor(context)),
+      EditorCommand(group: 'Write', label: 'Enter inserts the suggestion', icon: Icons.keyboard_return, state: onOff(ds.enterAccepts), run: () => dsn.update(ds.copyWith(enterAccepts: !ds.enterAccepts))),
       EditorCommand(group: 'Write', label: 'Choose model for token count', icon: Icons.memory, run: () => showModelPicker(context)),
       EditorCommand(group: 'Write', label: _insights ? 'Hide DNA & analyzer' : 'Show DNA & analyzer', icon: Icons.insights_outlined, run: () => setState(() => _insights = !_insights)),
       EditorCommand(group: 'Write', label: _toolsOpen ? 'Hide tool rows' : 'Show tool rows', icon: Icons.unfold_less, run: () => setState(() => _toolsOpen = !_toolsOpen)),
@@ -1428,7 +1460,7 @@ class _EditorScreenState extends ConsumerState<EditorScreen> with WidgetsBinding
       wordWrap: ds.wordWrap,
       lineHeight: ds.lineHeight == 'compact' ? 1.4 : (ds.lineHeight == 'loose' ? 2.0 : 1.7),
       tabWidth: ds.tabWidth,
-      popup: _suggestions.isNotEmpty || _popupHint != null ? SuggestionPopup(items: _suggestions, hint: _popupHint, onPick: _acceptSuggestion) : null,
+      popup: _suggestions.isNotEmpty || _popupHint != null ? SuggestionPopup(items: _suggestions, hint: _popupHint, onPick: _acceptSuggestion, enterHint: ref.watch(deviceSettingsProvider.select((d) => d.enterAccepts))) : null,
       popupHeight: _suggestions.isEmpty ? SuggestionPopup.hintHeight : SuggestionPopup.heightFor(_suggestions.length),
       popupWidth: _suggestions.isEmpty ? 270 : SuggestionPopup.widthFor(_suggestions, 300),
       scrollController: _scroll,

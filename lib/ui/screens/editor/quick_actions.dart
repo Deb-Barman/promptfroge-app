@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import '../../../core/constants.dart';
 import '../../../domain/engines/brain.dart';
 import '../../../domain/engines/cleaner.dart';
+import '../../../domain/engines/dna_registry.dart';
 import '../../../domain/engines/tools.dart';
 import '../../theme/app_theme.dart';
 import '../../widgets/common.dart';
@@ -182,18 +183,10 @@ class EditorBlocksRow extends StatelessWidget {
   const EditorBlocksRow({super.key, required this.host, this.hints});
 
   static String seedFor(BlockType b) {
-    switch (b.id) {
-      case 'constraints':
-        return 'Constraints:\n- ';
-      case 'examples':
-        return 'Examples:\nInput: \nOutput: ';
-      case 'edgecases':
-        return 'Edge Cases:\n- ';
-      case 'instructions':
-        return 'Instructions:\n1. ';
-      default:
-        return '${b.label}:\n';
+    for (final e in DnaRegistry.all) {
+      if (e.id == b.id) return DnaRegistry.seedFor(e);
     }
+    return '${b.label}:\n';
   }
 
   void _insert(BlockType b) {
@@ -205,7 +198,7 @@ class EditorBlocksRow extends StatelessWidget {
   Widget build(BuildContext context) {
     final p = context.pf;
     final byId = {for (final h in hints ?? const <BlockHint>[]) h.id: h};
-    final blocks = [...kBlockTypes];
+    final blocks = DnaRegistry.activeBlockTypes;
     if (byId.isNotEmpty) {
       int rank(BlockType b) {
         final h = byId[b.id];
@@ -214,7 +207,7 @@ class EditorBlocksRow extends StatelessWidget {
         return h.recommended ? 0 : 1;
       }
 
-      final order = {for (var i = 0; i < kBlockTypes.length; i++) kBlockTypes[i].id: i};
+      final order = {for (var i = 0; i < blocks.length; i++) blocks[i].id: i};
       blocks.sort((a, b) {
         final c = rank(a).compareTo(rank(b));
         if (c != 0) return c;
