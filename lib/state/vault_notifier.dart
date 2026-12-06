@@ -6,6 +6,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../core/async_queue.dart';
 import '../core/util.dart';
 import '../data/vault/frontmatter.dart' show ParsedNote;
+import '../domain/engines/dna_registry.dart';
 import '../data/vault/vault_fs.dart';
 import '../data/vault/safety_backup.dart';
 import '../data/vault/vault_copy.dart';
@@ -54,6 +55,7 @@ class VaultNotifier extends Notifier<VaultState> {
   VaultData get _d => state.data;
 
   void _emit(VaultData d) {
+    DnaRegistry.apply(d.settings.dnaElements);
     state = VaultState(status: VaultStatus.ready, data: d, rootPath: state.rootPath, revision: state.revision + 1);
   }
 
