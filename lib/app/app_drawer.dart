@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
+import '../state/customize.dart';
 import '../state/device_settings.dart';
 import '../state/trash_provider.dart';
 import '../ui/onboarding.dart';
@@ -42,6 +43,7 @@ const List<_Item> _extra = [
 ];
 
 const _Item _settings = _Item(Icons.settings_outlined, 'Settings', '/settings');
+const _Item _customize = _Item(Icons.palette_outlined, 'Customize', '/customize');
 
 /// Slide-in navigation drawer that mirrors the side rail of the original web app.
 class AppDrawer extends ConsumerWidget {
@@ -90,6 +92,11 @@ class AppDrawer extends ConsumerWidget {
     final ds = ref.watch(deviceSettingsProvider);
     final dark = Theme.of(context).brightness == Brightness.dark;
     final trashCount = ref.watch(trashListProvider).valueOrNull?.length ?? 0;
+    final cz = ref.watch(customizeProvider);
+    final byRoute = {for (final i in [..._main, ..._extra]) i.route: i};
+    // The menu as the user arranged it: their order, without the entries they hid.
+    final mainItems = [for (final d in cz.orderedNav(extra: false)) if (cz.navVisible(d.route) && byRoute[d.route] != null) byRoute[d.route]!];
+    final extraItems = [for (final d in cz.orderedNav(extra: true)) if (cz.navVisible(d.route) && byRoute[d.route] != null) byRoute[d.route]!];
     return Drawer(
       backgroundColor: p.surface,
       width: 292,
@@ -139,9 +146,9 @@ class AppDrawer extends ConsumerWidget {
           ),
           Expanded(
             child: ListView(padding: const EdgeInsets.only(top: 4, bottom: 8), children: [
-              for (final it in _main) _tile(context, p, it),
-              Padding(padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 8), child: Divider(height: 1, color: p.border)),
-              for (final it in _extra) _tile(context, p, it, badge: it.route == '/trash' ? trashCount : 0),
+              for (final it in mainItems) _tile(context, p, it),
+              if (mainItems.isNotEmpty && extraItems.isNotEmpty) Padding(padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 8), child: Divider(height: 1, color: p.border)),
+              for (final it in extraItems) _tile(context, p, it, badge: it.route == '/trash' ? trashCount : 0),
               Padding(
                 padding: const EdgeInsets.fromLTRB(14, 8, 14, 0),
                 child: Wrap(spacing: 8, runSpacing: 8, children: [
@@ -166,7 +173,7 @@ class AppDrawer extends ConsumerWidget {
             ]),
           ),
           Divider(height: 1, color: p.border),
-          Padding(padding: const EdgeInsets.symmetric(vertical: 8), child: _tile(context, p, _settings)),
+          Padding(padding: const EdgeInsets.symmetric(vertical: 6), child: Column(mainAxisSize: MainAxisSize.min, children: [_tile(context, p, _customize), _tile(context, p, _settings)])),
         ]),
       ),
     );

@@ -64,6 +64,70 @@ class PfPalette {
     editorBg: Color(0xFF0D1013),
   );
 
+  /// Foreground for text and icons that sit on the accent colour (dark on light accents, white on dark ones).
+  Color get onAccent => ThemeData.estimateBrightnessForColor(amber) == Brightness.dark ? const Color(0xFFFFFFFF) : const Color(0xFF1A1206);
+
+  PfPalette copyWith({Color? amber, Color? bg, Color? surface, Color? surface2, Color? surface3, Color? raised, Color? borderSubtle, Color? border, Color? borderStrong, Color? text, Color? textSecondary, Color? textTertiary, Color? editorBg}) => PfPalette(
+        brightness: brightness,
+        bg: bg ?? this.bg,
+        surface: surface ?? this.surface,
+        surface2: surface2 ?? this.surface2,
+        surface3: surface3 ?? this.surface3,
+        raised: raised ?? this.raised,
+        borderSubtle: borderSubtle ?? this.borderSubtle,
+        border: border ?? this.border,
+        borderStrong: borderStrong ?? this.borderStrong,
+        text: text ?? this.text,
+        textSecondary: textSecondary ?? this.textSecondary,
+        textTertiary: textTertiary ?? this.textTertiary,
+        amber: amber ?? this.amber,
+        blue: blue,
+        green: green,
+        red: red,
+        violet: violet,
+        editorBg: editorBg ?? this.editorBg,
+      );
+
+  // surface colours per style: bg, surface, surface2, surface3, raised, borderSubtle, border, borderStrong, editorBg
+  // (light styles add: text, textSecondary, textTertiary)
+  static const Map<String, List<int>> darkStyles = {
+    'midnight': [0xFF0B0D10, 0xFF12151A, 0xFF171B22, 0xFF1E232B, 0xFF21262F, 0xFF232830, 0xFF2C323C, 0xFF3A4150, 0xFF0D1013],
+    'amoled': [0xFF000000, 0xFF0A0A0B, 0xFF101012, 0xFF17181B, 0xFF1B1C20, 0xFF1A1B1F, 0xFF25272C, 0xFF33363D, 0xFF000000],
+    'graphite': [0xFF16181B, 0xFF1D2024, 0xFF23272C, 0xFF2A2F35, 0xFF30363D, 0xFF2B3036, 0xFF353B43, 0xFF444C56, 0xFF181A1E],
+    'navy': [0xFF0A0F1C, 0xFF0F1626, 0xFF141D31, 0xFF1B263E, 0xFF202C47, 0xFF1C2740, 0xFF263352, 0xFF34456B, 0xFF0B1120],
+    'forest': [0xFF0A100D, 0xFF0F1713, 0xFF141E19, 0xFF1B2721, 0xFF203029, 0xFF1D2A23, 0xFF263830, 0xFF35493F, 0xFF0B110E],
+    'plum': [0xFF0F0B12, 0xFF16111A, 0xFF1C1621, 0xFF251D2B, 0xFF2B2232, 0xFF271E2E, 0xFF31263A, 0xFF453754, 0xFF110C14],
+  };
+
+  static const Map<String, List<int>> lightStyles = {
+    'paper': [0xFFF5F6F8, 0xFFFFFFFF, 0xFFFBFBFC, 0xFFF0F1F4, 0xFFFFFFFF, 0xFFE7E9ED, 0xFFDBDEE4, 0xFFC3C7D0, 0xFFFFFFFF, 0xFF1A1D23, 0xFF545B68, 0xFF868D99],
+    'warm': [0xFFFAF6EF, 0xFFFFFDF8, 0xFFFBF8F1, 0xFFF2ECDF, 0xFFFFFFFF, 0xFFEBE4D6, 0xFFDFD6C3, 0xFFC9BEA6, 0xFFFFFDF8, 0xFF221E17, 0xFF5F574A, 0xFF938A79],
+    'cool': [0xFFF1F5FA, 0xFFFFFFFF, 0xFFF8FAFD, 0xFFE9EFF7, 0xFFFFFFFF, 0xFFE0E7F1, 0xFFD2DBE8, 0xFFB7C3D6, 0xFFFFFFFF, 0xFF16202E, 0xFF4F5C70, 0xFF8190A5],
+    'mint': [0xFFF0F7F3, 0xFFFFFFFF, 0xFFF7FBF9, 0xFFE6F1EB, 0xFFFFFFFF, 0xFFDCEBE2, 0xFFCEE0D5, 0xFFB1CBBB, 0xFFFFFFFF, 0xFF15241C, 0xFF4B6256, 0xFF7E9488],
+  };
+
+  /// The app palette for a brightness, a surface style and an accent colour.
+  static PfPalette make(Brightness brightness, String style, Color accent) {
+    final dark = brightness == Brightness.dark;
+    final base = dark ? PfPalette.dark : PfPalette.light;
+    final c = (dark ? darkStyles : lightStyles)[style] ?? (dark ? darkStyles['midnight']! : lightStyles['paper']!);
+    return base.copyWith(
+      amber: accent,
+      bg: Color(c[0]),
+      surface: Color(c[1]),
+      surface2: Color(c[2]),
+      surface3: Color(c[3]),
+      raised: Color(c[4]),
+      borderSubtle: Color(c[5]),
+      border: Color(c[6]),
+      borderStrong: Color(c[7]),
+      editorBg: Color(c[8]),
+      text: c.length > 9 ? Color(c[9]) : null,
+      textSecondary: c.length > 9 ? Color(c[10]) : null,
+      textTertiary: c.length > 9 ? Color(c[11]) : null,
+    );
+  }
+
   static const light = PfPalette(
     brightness: Brightness.light,
     bg: Color(0xFFF5F6F8),
@@ -86,8 +150,40 @@ class PfPalette {
   );
 }
 
+/// Carries the palette the user chose (accent colour, surface style) inside the [ThemeData], so every `context.pf`
+/// in the app picks it up without any screen having to know about customisation.
+class PfThemeExt extends ThemeExtension<PfThemeExt> {
+  final PfPalette palette;
+  const PfThemeExt(this.palette);
+
+  @override
+  PfThemeExt copyWith({PfPalette? palette}) => PfThemeExt(palette ?? this.palette);
+
+  @override
+  PfThemeExt lerp(ThemeExtension<PfThemeExt>? other, double t) => other is PfThemeExt ? (t < 0.5 ? this : other) : this;
+}
+
 extension PfContext on BuildContext {
-  PfPalette get pf => Theme.of(this).brightness == Brightness.dark ? PfPalette.dark : PfPalette.light;
+  PfPalette get pf {
+    final t = Theme.of(this);
+    return t.extension<PfThemeExt>()?.palette ?? (t.brightness == Brightness.dark ? PfPalette.dark : PfPalette.light);
+  }
+}
+
+/// Page transitions switched off ("Animations: Off" in Customize).
+class _NoTransitionsBuilder extends PageTransitionsBuilder {
+  const _NoTransitionsBuilder();
+
+  @override
+  Widget buildTransitions<T>(PageRoute<T> route, BuildContext context, Animation<double> animation, Animation<double> secondaryAnimation, Widget child) => child;
+}
+
+/// Animation level chosen in Customize (full | reduced | off), readable from places that have no BuildContext.
+class PfMotion {
+  PfMotion._();
+  static String level = 'full';
+
+  static Duration scale(Duration d) => level == 'off' ? Duration.zero : (level == 'reduced' ? Duration(milliseconds: (d.inMilliseconds * 0.55).round()) : d);
 }
 
 class AppTheme {
@@ -95,11 +191,13 @@ class AppTheme {
 
   static const List<String> uiFontFallback = ['Inter', 'SF Pro Text', 'Roboto', 'Segoe UI', 'sans-serif'];
 
-  static ThemeData build(PfPalette p) {
+  /// [density]: compact | comfortable | spacious. [motion]: full | reduced | off.
+  static ThemeData build(PfPalette p, {String density = 'comfortable', String motion = 'full'}) {
+    final vd = density == 'compact' ? const VisualDensity(horizontal: -2, vertical: -2) : (density == 'spacious' ? VisualDensity.standard : const VisualDensity(horizontal: -1, vertical: -1));
     final scheme = ColorScheme(
       brightness: p.brightness,
       primary: p.amber,
-      onPrimary: p.brightness == Brightness.dark ? const Color(0xFF1A1305) : Colors.white,
+      onPrimary: p.onAccent,
       secondary: p.blue,
       onSecondary: Colors.white,
       error: p.red,
@@ -108,9 +206,10 @@ class AppTheme {
       onSurface: p.text,
     );
     final base = ThemeData(brightness: p.brightness, useMaterial3: true,
-      visualDensity: const VisualDensity(horizontal: -1, vertical: -1), colorScheme: scheme);
+      visualDensity: vd, colorScheme: scheme);
     final text = base.textTheme.apply(bodyColor: p.text, displayColor: p.text, fontFamily: uiFontFallback.first, fontFamilyFallback: uiFontFallback);
     return base.copyWith(
+      extensions: [PfThemeExt(p)],
       scaffoldBackgroundColor: p.bg,
       textTheme: text,
       dividerColor: p.border,
@@ -146,7 +245,7 @@ class AppTheme {
       filledButtonTheme: FilledButtonThemeData(
         style: FilledButton.styleFrom(
           backgroundColor: p.amber,
-          foregroundColor: const Color(0xFF1A1206),
+          foregroundColor: p.onAccent,
           minimumSize: const Size(40, 40),
           padding: const EdgeInsets.symmetric(horizontal: 18),
           elevation: 0,
@@ -199,10 +298,15 @@ class AppTheme {
         insetPadding: const EdgeInsets.fromLTRB(14, 0, 14, 14),
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14), side: BorderSide(color: p.borderStrong)),
       ),
-      pageTransitionsTheme: const PageTransitionsTheme(builders: {
-        TargetPlatform.android: FadeForwardsPageTransitionsBuilder(),
-        TargetPlatform.iOS: CupertinoPageTransitionsBuilder(),
-      }),
+      pageTransitionsTheme: motion == 'off'
+          ? const PageTransitionsTheme(builders: {
+              TargetPlatform.android: _NoTransitionsBuilder(),
+              TargetPlatform.iOS: _NoTransitionsBuilder(),
+            })
+          : const PageTransitionsTheme(builders: {
+              TargetPlatform.android: FadeForwardsPageTransitionsBuilder(),
+              TargetPlatform.iOS: CupertinoPageTransitionsBuilder(),
+            }),
       popupMenuTheme: PopupMenuThemeData(
         position: PopupMenuPosition.under,
         color: p.raised,

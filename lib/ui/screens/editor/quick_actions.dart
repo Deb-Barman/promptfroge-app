@@ -1,12 +1,15 @@
 import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../core/constants.dart';
 import '../../../domain/engines/brain.dart';
 import '../../../domain/engines/cleaner.dart';
 import '../../../domain/engines/dna_registry.dart';
 import '../../../domain/engines/tools.dart';
+import '../../../state/customize.dart';
 import '../../theme/app_theme.dart';
 import '../../widgets/common.dart';
+import '../customize_screen.dart' show showQuickChipsEditor;
 import 'editor_tools.dart';
 
 /// One round-cornered icon button of the editor's action rail.
@@ -76,7 +79,7 @@ class EditorActionRail extends StatelessWidget {
 }
 
 /// The text transformations of the web editor, as one scrollable row of compact chips with icons.
-class EditorQuickTools extends StatelessWidget {
+class EditorQuickTools extends ConsumerWidget {
   final EditorHost host;
   const EditorQuickTools({super.key, required this.host});
 
@@ -117,30 +120,41 @@ class EditorQuickTools extends StatelessWidget {
   }
 
   @override
-  Widget build(BuildContext context) {
-    final items = <(IconData, String, VoidCallback)>[
-      (Icons.cleaning_services_outlined, 'Clean', () => _apply(context, PromptCleaner.autoClean(host.text), 'Cleaned')),
-      (Icons.auto_awesome_outlined, 'Improve', () => showEditorTools(context, host, initialTab: 0)),
-      (Icons.shield_outlined, 'Security check', () => showEditorTools(context, host, initialTab: 1)),
-      (Icons.ios_share_outlined, 'Copy as…', () => showEditorTools(context, host, initialTab: 4)),
-      (Icons.data_object, 'Wrap XML', () => _apply(context, ModelAdapter.wrapInXml(host.text, host.format), 'Wrapped in XML tags')),
-      (Icons.tune, 'Adapt for…', () => showEditorTools(context, host, initialTab: 2)),
-      (Icons.data_array, 'Extract variables', () => showEditorTools(context, host, initialTab: 3)),
-      (Icons.compress, 'Shorten', () => _apply(context, PromptTools.shorten(host.text), 'Shortened')),
-      (Icons.format_list_bulleted, 'Bulletify', () => _apply(context, PromptTools.bulletify(host.text), 'Bulletified')),
-      (Icons.psychology_outlined, 'Reasoning', () {
+  Widget build(BuildContext context, WidgetRef ref) {
+    final cz = ref.watch(customizeProvider);
+    // (id, icon, label, action): the ids are what Customize stores when a tool is hidden
+    final items = <(String, IconData, String, VoidCallback)>[
+      ('clean', Icons.cleaning_services_outlined, 'Clean', () => _apply(context, PromptCleaner.autoClean(host.text), 'Cleaned')),
+      ('improve', Icons.auto_awesome_outlined, 'Improve', () => showEditorTools(context, host, initialTab: 0)),
+      ('security', Icons.shield_outlined, 'Security check', () => showEditorTools(context, host, initialTab: 1)),
+      ('copyas', Icons.ios_share_outlined, 'Copy as…', () => showEditorTools(context, host, initialTab: 4)),
+      ('xml', Icons.data_object, 'Wrap XML', () => _apply(context, ModelAdapter.wrapInXml(host.text, host.format), 'Wrapped in XML tags')),
+      ('adapt', Icons.tune, 'Adapt for…', () => showEditorTools(context, host, initialTab: 2)),
+      ('vars', Icons.data_array, 'Extract variables', () => showEditorTools(context, host, initialTab: 3)),
+      ('shorten', Icons.compress, 'Shorten', () => _apply(context, PromptTools.shorten(host.text), 'Shortened')),
+      ('bullets', Icons.format_list_bulleted, 'Bulletify', () => _apply(context, PromptTools.bulletify(host.text), 'Bulletified')),
+      ('reasoning', Icons.psychology_outlined, 'Reasoning', () {
         host.insertAtCursor(PromptTools.chainOfThoughtBlock());
         toast(context, 'Inserted at cursor');
       }),
-      (Icons.apps, 'More tools', () => showEditorTools(context, host)),
-      (Icons.keyboard_command_key, 'Shortcuts', () => shortcuts(context)),
+      ('more', Icons.apps, 'More tools', () => showEditorTools(context, host)),
+      ('shortcuts', Icons.keyboard_command_key, 'Shortcuts', () => shortcuts(context)),
     ];
+    final shown = [for (final t in items) if (cz.tool(t.$1)) t];
+    final showChips = cz.editor('myChips');
+    if (shown.isEmpty && !showChips) return const SizedBox.shrink();
     return SizedBox(
       height: 42,
       child: ListView(
         scrollDirection: Axis.horizontal,
         padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 5),
-        children: [for (final t in items) Padding(padding: const EdgeInsets.only(right: 6), child: _ToolChip(icon: t.$1, label: t.$2, onTap: t.$3))],
+        children: [
+          for (final t in shown) Padding(padding: const EdgeInsets.only(right: 6), child: _ToolChip(icon: t.$2, label: t.$3, onTap: t.$4)),
+          if (showChips) ...[
+            for (final c in cz.chips) Padding(padding: const EdgeInsets.only(right: 6), child: _ToolChip(icon: Icons.short_text, label: c.label, onTap: () => host.insertAtCursor(c.text))),
+            Padding(padding: const EdgeInsets.only(right: 6), child: _ToolChip(icon: cz.chips.isEmpty ? Icons.add : Icons.edit_outlined, label: cz.chips.isEmpty ? 'Add my chip' : 'Edit my chips', onTap: () => showQuickChipsEditor(context))),
+          ],
+        ],
       ),
     );
   }

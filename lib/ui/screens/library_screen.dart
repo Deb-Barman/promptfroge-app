@@ -11,6 +11,7 @@ import '../../core/util.dart';
 import '../../domain/engines/analytics.dart';
 import '../../domain/engines/exporter.dart';
 import '../../domain/models.dart';
+import '../../state/customize.dart';
 import '../../state/vault_notifier.dart';
 import '../export_helpers.dart';
 import '../search_sheet.dart';
@@ -62,6 +63,9 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen> {
   void initState() {
     super.initState();
     BackInterceptors.add(_backFn);
+    final cz = ref.read(customizeProvider);
+    _sort = cz.libSort;
+    _perPage = cz.libPerPage;
   }
 
   /// Back leaves selection mode first (only while the Library is the visible tab).

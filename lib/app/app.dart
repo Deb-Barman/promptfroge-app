@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../state/customize.dart';
 import '../state/device_settings.dart';
 import '../state/tokenizer_provider.dart';
 import '../state/vault_notifier.dart';
@@ -42,19 +43,45 @@ class _PromptForgeAppState extends ConsumerState<PromptForgeApp> with WidgetsBin
     }
   }
 
+  // The two themes are rebuilt only when something about the look really changed.
+  String _themeKey = '';
+  ThemeData _light = AppTheme.light;
+  ThemeData _dark = AppTheme.dark;
+
+  void _themes(Customization c) {
+    final key = '${c.accent}|${c.darkStyle}|${c.lightStyle}|${c.density}|${c.motion}';
+    if (key == _themeKey) return;
+    _themeKey = key;
+    final accent = Color(c.accent);
+    _light = AppTheme.build(PfPalette.make(Brightness.light, c.lightStyle, accent), density: c.density, motion: c.motion);
+    _dark = AppTheme.build(PfPalette.make(Brightness.dark, c.darkStyle, accent), density: c.density, motion: c.motion);
+  }
+
   @override
   Widget build(BuildContext context) {
     final settings = ref.watch(deviceSettingsProvider);
+    final c = ref.watch(customizeProvider);
     final router = ref.watch(routerProvider);
     ref.watch(tokenizerProvider); // warm the exact tokenizer in the background
+    PfMotion.level = c.motion;
+    _themes(c);
     return MaterialApp.router(
       title: 'Prompt Forge',
       debugShowCheckedModeBanner: false,
-      theme: AppTheme.light,
-      darkTheme: AppTheme.dark,
+      theme: _light,
+      darkTheme: _dark,
       themeMode: settings.themeMode,
       routerConfig: router,
-      builder: (context, child) => _UiZoom(zoom: settings.uiZoom, textScale: settings.uiScale, child: child ?? const SizedBox.shrink()),
+      builder: (context, child) {
+        final zoomed = _UiZoom(zoom: settings.uiZoom, textScale: settings.uiScale, child: child ?? const SizedBox.shrink());
+        if (c.dim >= 0.999 && c.warmth <= 0.001) return zoomed;
+        // Brightness and night light are soft overlays above everything (dialogs and sheets included).
+        return Stack(textDirection: TextDirection.ltr, fit: StackFit.expand, children: [
+          zoomed,
+          if (c.dim < 0.999) IgnorePointer(child: ColoredBox(color: Colors.black.withValues(alpha: (1 - c.dim) * 0.9))),
+          if (c.warmth > 0.001) IgnorePointer(child: ColoredBox(color: const Color(0xFFFF9A3C).withValues(alpha: c.warmth * 0.22))),
+        ]);
+      },
     );
   }
 }

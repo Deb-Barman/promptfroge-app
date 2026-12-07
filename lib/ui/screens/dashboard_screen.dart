@@ -8,6 +8,7 @@ import '../../core/util.dart';
 import '../../domain/engines/analytics.dart';
 import '../../domain/engines/insights.dart';
 import '../../domain/models.dart';
+import '../../state/customize.dart';
 import '../../state/device_settings.dart';
 import '../../state/vault_notifier.dart';
 import '../new_prompt_dialog.dart';
@@ -72,13 +73,14 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
   @override
   Widget build(BuildContext context) {
     final vault = ref.watch(vaultProvider);
+    final cz = ref.watch(customizeProvider);
     final p = context.pf;
     final data = vault.data;
     _refresh(vault, TickerMode.of(context));
     final sum = _cache!;
     final ins = _insights!;
     final all = data.prompts.values.where((x) => !x.archived).toList();
-    final recent = ([...all]..sort((a, b) => b.updatedAt.compareTo(a.updatedAt))).take(5).toList();
+    final recent = ([...all]..sort((a, b) => b.updatedAt.compareTo(a.updatedAt))).take(cz.dashRecent).toList();
     final pinned = all.where((x) => x.pinned).toList();
     final revisit = all.where((x) => x.needsRevisit != null).toList();
     final mono = TextStyle(fontFamily: kMonoFallback.first, fontFamilyFallback: kMonoFallback);
@@ -120,13 +122,14 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
             ),
 
             // ------------------------------------------------------------ hero
-            if (recent.isNotEmpty) ...[
+            if (cz.dash('hero') && recent.isNotEmpty) ...[
               _Hero(prompt: recent.first, ago: _ago(recent.first.updatedAt), onTap: () => open(recent.first.id)),
               const SizedBox(height: 12),
             ],
             const PfVaultRiskBanner(),
 
             // ------------------------------------------------------------ numbers
+            if (cz.dash('stats')) ...[
             PfTileGrid(children: [
               PfStatTile(icon: Icons.description_outlined, value: sum.totalPrompts, label: 'Prompts', color: p.amber, note: ins.createdThisWeek > 0 ? '+${ins.createdThisWeek} new' : null, onTap: () => context.go('/library')),
               PfStatTile(icon: Icons.web_asset_outlined, value: sum.totalTemplates, label: 'Templates', color: p.blue, onTap: () => context.go('/templates')),
@@ -142,8 +145,10 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
               ),
             ]),
             const SizedBox(height: 12),
+            ],
 
             // ------------------------------------------------------------ momentum
+            if (cz.dash('momentum')) ...[
             PfPanel(
               title: 'Momentum',
               trailing: weekNote == null ? null : PfPill(weekNote, weekDelta >= 0 ? p.green : p.textTertiary),
@@ -177,8 +182,10 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
               ]),
             ),
             const SizedBox(height: 12),
+            ],
 
             // ------------------------------------------------------------ library health
+            if (cz.dash('health')) ...[
             PfPanel(
               title: 'Library health',
               trailing: Icon(Icons.chevron_right, size: 18, color: p.textTertiary),
@@ -214,8 +221,10 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
               ]),
             ),
             const SizedBox(height: 12),
+            ],
 
             // ------------------------------------------------------------ quick actions
+            if (cz.dash('jump')) ...[
             PfPanel(
               title: 'Jump to',
               child: _QuickGrid(items: [
@@ -230,9 +239,10 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
                 _Quick(Icons.delete_outline, 'Trash', p.red, () => context.go('/trash')),
               ]),
             ),
+            ],
 
             // ------------------------------------------------------------ lists
-            if (revisit.isNotEmpty) ...[
+            if (cz.dash('revisit') && revisit.isNotEmpty) ...[
               const SectionTitle('Needs revisit'),
               for (final x in revisit.take(3))
                 Padding(
@@ -252,17 +262,20 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
                   ),
                 ),
             ],
-            if (pinned.isNotEmpty) ...[
+            if (cz.dash('pinned') && pinned.isNotEmpty) ...[
               const SectionTitle('Pinned'),
               for (final x in pinned.take(4)) Padding(padding: const EdgeInsets.only(bottom: 8), child: PromptCard(prompt: x, onTap: () => open(x.id))),
             ],
+            if (cz.dash('recent')) ...[
             SectionTitle('Recently edited', trailing: TextButton(onPressed: () => context.go('/library'), child: const Text('See all'))),
             if (recent.isEmpty)
               const EmptyState(icon: Icons.edit_note, title: 'Your vault is empty', body: 'Write your first prompt — it is saved as a Markdown file in your folder.')
             else
               for (final x in recent) Padding(padding: const EdgeInsets.only(bottom: 8), child: PromptCard(prompt: x, onTap: () => open(x.id))),
+            ],
 
             // ------------------------------------------------------------ consistency + categories
+            if (cz.dash('consistency')) ...[
             const SizedBox(height: 4),
             PfPanel(
               title: 'Consistency · last ${ins.heatWeeks} weeks',
@@ -285,12 +298,14 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
                 ]),
               ]),
             ),
-            if (sum.byCategory.isNotEmpty) ...[
+            if (cz.dash('categories') && sum.byCategory.isNotEmpty) ...[
               const SizedBox(height: 12),
               _CategoryPanel(byCategory: sum.byCategory, total: sum.totalPrompts),
             ],
+            ],
 
             // ------------------------------------------------------------ vault
+            if (cz.dash('vault')) ...[
             const SizedBox(height: 12),
             PfPanel(
               title: 'Vault',
@@ -319,6 +334,7 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
                 ),
               ]),
             ),
+            ],
           ],
         ),
       ),
@@ -377,7 +393,7 @@ class _Hero extends StatelessWidget {
                   width: 40,
                   height: 40,
                   decoration: BoxDecoration(color: p.amber, borderRadius: BorderRadius.circular(12)),
-                  child: const Icon(Icons.arrow_forward, size: 20, color: Color(0xFF1A1206)),
+                  child: Icon(Icons.arrow_forward, size: 20, color: context.pf.onAccent),
                 ),
               ]),
             ]),

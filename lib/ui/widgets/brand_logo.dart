@@ -4,6 +4,7 @@ import 'dart:math' as math;
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../state/customize.dart';
 import '../theme/app_theme.dart';
 
 /// How long the branded loading screen is held on every launch (the app waits at least this long).
@@ -108,35 +109,47 @@ class BrandMarkTile extends StatelessWidget {
       );
 }
 
-/// Full-screen branded loading state: the A draws itself, the blue dot pops in, a light ring orbits the tile
-/// and the status line cycles while the vault opens. Respects the system "reduce motion" setting.
-class BrandSplash extends StatefulWidget {
+/// Full-screen branded loading state: the A draws itself, the blue dot pops in and a loader animation plays while the
+/// vault opens. The loader style, its length, the tagline and the accent colour come from Customize. Respects the
+/// system "reduce motion" setting and the app's own Animations setting.
+class BrandSplash extends ConsumerStatefulWidget {
   final List<String> messages;
   final String? tip;
+
+  /// Overrides for the Customize preview; null = use the saved choices.
+  final String? loader;
+  final String? tagline;
   const BrandSplash({
     super.key,
     this.messages = const ['Opening your vault…', 'Reading your prompts…', 'Indexing templates and patterns…', 'Almost ready…'],
     this.tip,
+    this.loader,
+    this.tagline,
   });
 
   @override
-  State<BrandSplash> createState() => _BrandSplashState();
+  ConsumerState<BrandSplash> createState() => _BrandSplashState();
 }
 
-class _BrandSplashState extends State<BrandSplash> with TickerProviderStateMixin {
+class _BrandSplashState extends ConsumerState<BrandSplash> with TickerProviderStateMixin {
   late final AnimationController _intro = AnimationController(vsync: this, duration: const Duration(milliseconds: 3400));
-  late final AnimationController _bar = AnimationController(vsync: this, duration: kSplashDuration - const Duration(milliseconds: 250));
+  late final AnimationController _bar = AnimationController(vsync: this, duration: _hold - const Duration(milliseconds: 250));
   late final AnimationController _loop = AnimationController(vsync: this, duration: const Duration(milliseconds: 2600));
   Timer? _msgTimer;
   int _msg = 0;
   bool _started = false;
+
+  Duration get _hold {
+    final ms = ref.read(customizeProvider).splashMs;
+    return Duration(milliseconds: ms <= 0 ? 900 : ms.clamp(900, 8000).toInt());
+  }
 
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
     if (_started) return;
     _started = true;
-    if (MediaQuery.of(context).disableAnimations) {
+    if (MediaQuery.of(context).disableAnimations || PfMotion.level == 'off') {
       _intro.value = 1;
       _bar.value = 1;
     } else {
@@ -145,7 +158,7 @@ class _BrandSplashState extends State<BrandSplash> with TickerProviderStateMixin
       _loop.repeat();
     }
     if (widget.messages.length > 1) {
-      final step = (kSplashDuration.inMilliseconds / widget.messages.length).round();
+      final step = (_hold.inMilliseconds / widget.messages.length).round();
       _msgTimer = Timer.periodic(Duration(milliseconds: step), (_) {
         if (mounted && _msg < widget.messages.length - 1) setState(() => _msg += 1);
       });
@@ -166,6 +179,10 @@ class _BrandSplashState extends State<BrandSplash> with TickerProviderStateMixin
   @override
   Widget build(BuildContext context) {
     final p = context.pf;
+    final c = ref.watch(customizeProvider);
+    final style = widget.loader ?? c.loader;
+    final tagline = widget.tagline ?? c.tagline;
+    final accent = p.amber;
     return Center(
       child: Padding(
         padding: const EdgeInsets.all(28),
@@ -175,11 +192,25 @@ class _BrandSplashState extends State<BrandSplash> with TickerProviderStateMixin
             builder: (context, _) {
               final t = _intro.value;
               final pulse = 0.5 + 0.5 * math.sin(_loop.value * 2 * math.pi);
+              final CustomPainter? painter;
+              switch (style) {
+                case 'pulse':
+                  painter = _PulsePainter(t: _loop.value, color: accent, opacity: _seg(t, 0.4, 1.0));
+                  break;
+                case 'forge':
+                  painter = _SparkPainter(t: _loop.value, color: accent, opacity: _seg(t, 0.4, 1.0));
+                  break;
+                case 'orbit':
+                  painter = _RingPainter(angle: _loop.value * 2 * math.pi, opacity: _seg(t, 0.55, 1.0), accent: accent);
+                  break;
+                default:
+                  painter = null;
+              }
               return SizedBox(
                 width: 168,
                 height: 168,
                 child: CustomPaint(
-                  painter: _RingPainter(angle: _loop.value * 2 * math.pi, opacity: _seg(t, 0.55, 1.0)),
+                  painter: painter,
                   child: Center(
                     child: Opacity(
                       opacity: _seg(t, 0.0, 0.18),
@@ -191,8 +222,8 @@ class _BrandSplashState extends State<BrandSplash> with TickerProviderStateMixin
                           decoration: BoxDecoration(
                             color: kBrandInk,
                             borderRadius: BorderRadius.circular(27),
-                            border: Border.all(color: kBrandAmber.withOpacity(0.25 + 0.2 * pulse)),
-                            boxShadow: [BoxShadow(color: kBrandAmber.withOpacity(0.10 + 0.12 * pulse), blurRadius: 34, spreadRadius: 1)],
+                            border: Border.all(color: accent.withValues(alpha: 0.25 + 0.2 * pulse)),
+                            boxShadow: [BoxShadow(color: accent.withValues(alpha: 0.10 + 0.12 * pulse), blurRadius: 34, spreadRadius: 1)],
                           ),
                           child: CustomPaint(
                             painter: BrandLogoPainter(
@@ -215,20 +246,34 @@ class _BrandSplashState extends State<BrandSplash> with TickerProviderStateMixin
             child: Column(children: [
               Text('Prompt Forge', style: TextStyle(fontSize: 28, fontWeight: FontWeight.w800, letterSpacing: -0.4, color: p.text)),
               const SizedBox(height: 6),
-              Text('Local-first prompt workspace', style: TextStyle(fontSize: 13.5, color: p.textTertiary, letterSpacing: 0.2)),
+              Text(tagline, textAlign: TextAlign.center, style: TextStyle(fontSize: 13.5, color: p.textTertiary, letterSpacing: 0.2)),
             ]),
           ),
           const SizedBox(height: 34),
-          SizedBox(
-            width: 150,
-            child: ClipRRect(
-              borderRadius: BorderRadius.circular(3),
-              child: AnimatedBuilder(
-                animation: _bar,
-                builder: (context, _) => LinearProgressIndicator(value: Curves.easeInOut.transform(_bar.value), minHeight: 3, backgroundColor: p.border, valueColor: const AlwaysStoppedAnimation<Color>(kBrandAmber)),
+          if (style == 'dots')
+            AnimatedBuilder(
+              animation: _loop,
+              builder: (context, _) => Row(mainAxisSize: MainAxisSize.min, children: [
+                for (var i = 0; i < 3; i++)
+                  Container(
+                    width: 10,
+                    height: 10,
+                    margin: EdgeInsets.fromLTRB(5, 8 - 8 * math.max(0.0, math.sin((_loop.value * 2 - i * 0.18) * math.pi)), 5, 0),
+                    decoration: BoxDecoration(color: accent, shape: BoxShape.circle),
+                  ),
+              ]),
+            )
+          else
+            SizedBox(
+              width: 150,
+              child: ClipRRect(
+                borderRadius: BorderRadius.circular(3),
+                child: AnimatedBuilder(
+                  animation: _bar,
+                  builder: (context, _) => LinearProgressIndicator(value: Curves.easeInOut.transform(_bar.value), minHeight: 3, backgroundColor: p.border, valueColor: AlwaysStoppedAnimation<Color>(accent)),
+                ),
               ),
             ),
-          ),
           const SizedBox(height: 14),
           SizedBox(
             height: 20,
@@ -250,10 +295,64 @@ class _BrandSplashState extends State<BrandSplash> with TickerProviderStateMixin
   }
 }
 
+/// Rings that ripple outward from the logo.
+class _PulsePainter extends CustomPainter {
+  final double t;
+  final Color color;
+  final double opacity;
+  const _PulsePainter({required this.t, required this.color, required this.opacity});
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    if (opacity <= 0) return;
+    final c = size.center(Offset.zero);
+    for (var i = 0; i < 3; i++) {
+      final k = (t + i / 3) % 1.0;
+      final r = size.width * (0.34 + 0.16 * k);
+      canvas.drawCircle(
+        c,
+        r,
+        Paint()
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = 2.2 * (1 - k) + 0.4
+          ..color = color.withValues(alpha: (1 - k) * 0.55 * opacity),
+      );
+    }
+  }
+
+  @override
+  bool shouldRepaint(_PulsePainter old) => old.t != t || old.color != color || old.opacity != opacity;
+}
+
+/// Sparks that rise from the logo and fade out (fixed pattern, so it never looks random-jittery).
+class _SparkPainter extends CustomPainter {
+  final double t;
+  final Color color;
+  final double opacity;
+  const _SparkPainter({required this.t, required this.color, required this.opacity});
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    if (opacity <= 0) return;
+    final c = size.center(Offset.zero);
+    for (var i = 0; i < 14; i++) {
+      final phase = (t * (0.8 + (i % 3) * 0.25) + i * 0.173) % 1.0;
+      final a = -math.pi / 2 + (((i * 37) % 100) / 100 - 0.5) * 1.9;
+      final dist = size.width * (0.30 + 0.30 * phase);
+      final pos = c + Offset(math.cos(a), math.sin(a)) * dist;
+      canvas.drawCircle(pos, 1.2 + 2.4 * (1 - phase) * (0.5 + (i % 4) / 6), Paint()..color = (i % 5 == 0 ? kBrandBlue : color).withValues(alpha: (1 - phase) * 0.9 * opacity));
+    }
+  }
+
+  @override
+  bool shouldRepaint(_SparkPainter old) => old.t != t || old.color != color || old.opacity != opacity;
+}
+
 class _RingPainter extends CustomPainter {
   final double angle;
   final double opacity;
-  const _RingPainter({required this.angle, required this.opacity});
+  final Color accent;
+  const _RingPainter({required this.angle, required this.opacity, this.accent = kBrandAmber});
 
   @override
   void paint(Canvas canvas, Size size) {
@@ -262,7 +361,7 @@ class _RingPainter extends CustomPainter {
     final center = rect.center;
     final radius = size.width / 2 - 4;
     final shader = SweepGradient(
-      colors: [kBrandAmber.withOpacity(0), kBrandAmber.withOpacity(opacity), kBrandBlue.withOpacity(opacity * 0.9), kBrandBlue.withOpacity(0)],
+      colors: [accent.withOpacity(0), accent.withOpacity(opacity), kBrandBlue.withOpacity(opacity * 0.9), kBrandBlue.withOpacity(0)],
       stops: const [0.0, 0.16, 0.30, 0.42],
       transform: GradientRotation(angle),
     ).createShader(rect);
@@ -278,5 +377,5 @@ class _RingPainter extends CustomPainter {
   }
 
   @override
-  bool shouldRepaint(_RingPainter old) => old.angle != angle || old.opacity != opacity;
+  bool shouldRepaint(_RingPainter old) => old.angle != angle || old.opacity != opacity || old.accent != accent;
 }

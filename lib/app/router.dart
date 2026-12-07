@@ -4,11 +4,13 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
+import '../state/customize.dart';
 import '../state/vault_notifier.dart';
 import '../ui/screens/analytics_screen.dart';
 import '../ui/screens/builder_screen.dart';
 import '../ui/screens/chains_screen.dart';
 import '../ui/screens/compare_screen.dart';
+import '../ui/screens/customize_screen.dart';
 import '../ui/screens/dashboard_screen.dart';
 import '../ui/screens/data_screen.dart';
 import '../ui/screens/date_search_screen.dart';
@@ -23,6 +25,7 @@ import '../ui/screens/shortcuts_screen.dart';
 import '../ui/screens/templates_screen.dart';
 import '../ui/screens/trash_screen.dart';
 import '../ui/screens/vault_setup_screen.dart';
+import '../ui/theme/app_theme.dart';
 import '../ui/widgets/brand_logo.dart';
 import '../ui/widgets/pf_chrome.dart';
 import 'nav_history.dart';
@@ -32,9 +35,10 @@ import 'shell.dart';
 CustomTransitionPage<void> _page(GoRouterState state, Widget child) => CustomTransitionPage<void>(
       key: state.pageKey,
       child: child,
-      transitionDuration: const Duration(milliseconds: 220),
-      reverseTransitionDuration: const Duration(milliseconds: 160),
+      transitionDuration: PfMotion.scale(const Duration(milliseconds: 220)),
+      reverseTransitionDuration: PfMotion.scale(const Duration(milliseconds: 160)),
       transitionsBuilder: (context, animation, secondary, child) {
+        if (PfMotion.level == 'off') return child;
         final curved = CurvedAnimation(parent: animation, curve: Curves.easeOutCubic, reverseCurve: Curves.easeInCubic);
         return FadeTransition(
           opacity: curved,
@@ -55,7 +59,8 @@ final routerProvider = Provider<GoRouter>((ref) {
 
   // Keep the branded loading screen up for a few seconds on every launch so it can actually be seen.
   if (ref.read(splashHoldProvider)) {
-    final splashTimer = Timer(kSplashDuration, () {
+    final splashMs = ref.read(customizeProvider).splashMs;
+    final splashTimer = Timer(Duration(milliseconds: splashMs), () {
       ref.read(splashHoldProvider.notifier).state = false;
       refresh.value++;
     });
@@ -63,14 +68,14 @@ final routerProvider = Provider<GoRouter>((ref) {
   }
 
   final router = GoRouter(
-    initialLocation: '/dashboard',
+    initialLocation: ref.read(customizeProvider).startRoute,
     refreshListenable: refresh,
     redirect: (context, state) {
       final ready = ref.read(vaultProvider).isReady;
       final atSetup = state.matchedLocation == '/vault';
       if (ref.read(splashHoldProvider)) return atSetup ? null : '/vault';
       if (!ready && !atSetup) return '/vault';
-      if (ready && atSetup) return '/dashboard';
+      if (ready && atSetup) return ref.read(customizeProvider).startRoute;
       return null;
     },
     routes: [
@@ -99,6 +104,7 @@ final routerProvider = Provider<GoRouter>((ref) {
       _chromePage('/data', (s) => const DataScreen()),
       _chromePage('/date-search', (s) => const DateSearchScreen()),
       _chromePage('/trash', (s) => const TrashScreen()),
+      _chromePage('/customize', (s) => const CustomizeScreen()),
     ],
   );
 
