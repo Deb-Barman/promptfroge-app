@@ -50,6 +50,7 @@ const Map<String, String> kViewLabels = {
   '/data': 'Import / Export',
   '/date-search': 'Search by date',
   '/trash': 'Trash',
+  '/customize': 'Customize',
 };
 
 /// The app frame of the original web app: a 52px top bar (menu, logo, search, theme, export),
@@ -289,7 +290,7 @@ class PfBtn extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final p = context.pf;
-    final fg = primary ? const Color(0xFF1A1206) : p.text;
+    final fg = primary ? p.onAccent : p.text;
     return Opacity(
       opacity: onPressed == null ? 0.45 : 1,
       child: Material(
