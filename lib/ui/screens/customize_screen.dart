@@ -10,6 +10,7 @@ import '../../state/device_settings.dart';
 import '../theme/app_theme.dart';
 import '../widgets/brand_logo.dart';
 import '../widgets/common.dart';
+import '../widgets/pf_charts.dart' show PfPill;
 import '../widgets/pf_chrome.dart';
 import 'dna_settings.dart';
 
