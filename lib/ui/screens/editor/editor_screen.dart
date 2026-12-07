@@ -27,6 +27,7 @@ import '../../widgets/model_picker.dart';
 import '../shortcuts_screen.dart' show normalizeShortcutTrigger;
 import '../compare_screen.dart' show compareSelectionProvider;
 import 'code_editor.dart';
+import '../../../state/customize.dart';
 import '../dna_settings.dart';
 import 'editor_commands.dart';
 import 'editor_tools.dart';
@@ -1040,6 +1041,7 @@ class _EditorScreenState extends ConsumerState<EditorScreen> with WidgetsBinding
 
     final p = context.pf;
     final ds = ref.watch(deviceSettingsProvider);
+    final cz = ref.watch(customizeProvider);
     final zen = ref.watch(zenModeProvider);
     final vault = ref.watch(vaultProvider);
     final brain = ref.watch(brainProvider);
@@ -1064,8 +1066,8 @@ class _EditorScreenState extends ConsumerState<EditorScreen> with WidgetsBinding
                 if (!zen && !compact) _subHeader(p, stored),
                 if (!zen) _rail(p, brain, stored),
                 if (showTools) ...[
-                  EditorQuickTools(host: this),
-                  EditorBlocksRow(host: this, hints: _blockHints),
+                  if (cz.editor('quickTools')) EditorQuickTools(host: this),
+                  if (cz.editor('blockChips')) EditorBlocksRow(host: this, hints: _blockHints),
                 ],
                 if (_saveError != null)
                   MaterialBanner(
@@ -1123,7 +1125,7 @@ class _EditorScreenState extends ConsumerState<EditorScreen> with WidgetsBinding
                       ),
                     ),
                   ),
-                if (!zen) _dock(p),
+                if (!zen && cz.editor('dock')) _dock(p),
               ]),
             ),
             if (zen) ..._zenOverlay(p, ds, stored),
@@ -1497,6 +1499,7 @@ class _EditorScreenState extends ConsumerState<EditorScreen> with WidgetsBinding
   Widget _cardFooter(PfPalette p, DeviceSettings ds, Prompt? stored) {
     final d = ref.watch(vaultProvider).data;
     ref.watch(tokenizerProvider);
+    final scorePillOn = ref.watch(customizeProvider).editor('scorePill');
     final String saveText;
     final Color saveColor;
     if (_saveError != null) {
@@ -1556,7 +1559,7 @@ class _EditorScreenState extends ConsumerState<EditorScreen> with WidgetsBinding
                       ]),
                     ),
                   ),
-                  if (_liveScore != null)
+                  if (_liveScore != null && scorePillOn)
                     Tooltip(
                       message: 'Live analyzer score',
                       child: Container(
