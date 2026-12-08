@@ -182,7 +182,7 @@ class _BrandSplashState extends ConsumerState<BrandSplash> with TickerProviderSt
     final c = ref.watch(customizeProvider);
     final style = widget.loader ?? c.loader;
     final tagline = widget.tagline ?? c.tagline;
-    final accent = p.amber;
+    final accent = c.loaderColor != 0 ? Color(c.loaderColor) : p.amber;
     return Center(
       child: Padding(
         padding: const EdgeInsets.all(28),
