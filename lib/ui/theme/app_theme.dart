@@ -67,7 +67,7 @@ class PfPalette {
   /// Foreground for text and icons that sit on the accent colour (dark on light accents, white on dark ones).
   Color get onAccent => ThemeData.estimateBrightnessForColor(amber) == Brightness.dark ? const Color(0xFFFFFFFF) : const Color(0xFF1A1206);
 
-  PfPalette copyWith({Color? amber, Color? bg, Color? surface, Color? surface2, Color? surface3, Color? raised, Color? borderSubtle, Color? border, Color? borderStrong, Color? text, Color? textSecondary, Color? textTertiary, Color? editorBg}) => PfPalette(
+  PfPalette copyWith({Color? amber, Color? blue, Color? green, Color? red, Color? violet, Color? bg, Color? surface, Color? surface2, Color? surface3, Color? raised, Color? borderSubtle, Color? border, Color? borderStrong, Color? text, Color? textSecondary, Color? textTertiary, Color? editorBg}) => PfPalette(
         brightness: brightness,
         bg: bg ?? this.bg,
         surface: surface ?? this.surface,
@@ -81,10 +81,10 @@ class PfPalette {
         textSecondary: textSecondary ?? this.textSecondary,
         textTertiary: textTertiary ?? this.textTertiary,
         amber: amber ?? this.amber,
-        blue: blue,
-        green: green,
-        red: red,
-        violet: violet,
+        blue: blue ?? this.blue,
+        green: green ?? this.green,
+        red: red ?? this.red,
+        violet: violet ?? this.violet,
         editorBg: editorBg ?? this.editorBg,
       );
 
@@ -106,25 +106,117 @@ class PfPalette {
     'mint': [0xFFF0F7F3, 0xFFFFFFFF, 0xFFF7FBF9, 0xFFE6F1EB, 0xFFFFFFFF, 0xFFDCEBE2, 0xFFCEE0D5, 0xFFB1CBBB, 0xFFFFFFFF, 0xFF15241C, 0xFF4B6256, 0xFF7E9488],
   };
 
+  static Color _mix(Color a, Color b, double t) => Color.lerp(a, b, t) ?? a;
+
+  /// [c] made lighter (positive) or darker (negative) by [dl] of its lightness.
+  static Color _shift(Color c, double dl) {
+    final h = HSLColor.fromColor(c);
+    return h.withLightness((h.lightness + dl).clamp(0.0, 1.0).toDouble()).toColor();
+  }
+
   /// The app palette for a brightness, a surface style and an accent colour.
-  static PfPalette make(Brightness brightness, String style, Color accent) {
+  ///
+  /// [overrides] holds colours the user replaced (keys: bg, surface, surface3, border, text, textSecondary, editorBg,
+  /// green, red, blue, violet; ARGB ints). Choosing only a background is enough: cards, borders and text are derived
+  /// from it so the screen stays readable. Anything the user sets by hand wins over the derived colour.
+  static PfPalette make(Brightness brightness, String style, Color accent, {Map<String, int> overrides = const {}, bool highContrast = false}) {
     final dark = brightness == Brightness.dark;
     final base = dark ? PfPalette.dark : PfPalette.light;
     final c = (dark ? darkStyles : lightStyles)[style] ?? (dark ? darkStyles['midnight']! : lightStyles['paper']!);
+    Color? ov(String k) {
+      final v = overrides[k];
+      return v == null ? null : Color(v);
+    }
+
+    var bg = Color(c[0]);
+    var surface = Color(c[1]);
+    var surface2 = Color(c[2]);
+    var surface3 = Color(c[3]);
+    var raised = Color(c[4]);
+    var borderSubtle = Color(c[5]);
+    var border = Color(c[6]);
+    var borderStrong = Color(c[7]);
+    var editorBg = Color(c[8]);
+    var text = c.length > 9 ? Color(c[9]) : base.text;
+    var textSecondary = c.length > 9 ? Color(c[10]) : base.textSecondary;
+    var textTertiary = c.length > 9 ? Color(c[11]) : base.textTertiary;
+
+    final obg = ov('bg');
+    if (obg != null) {
+      bg = obg;
+      if (obg.computeLuminance() > 0.45) {
+        // a bright page: white-ish cards, darker lines, dark text
+        surface = _mix(obg, const Color(0xFFFFFFFF), 0.65);
+        surface2 = _mix(obg, const Color(0xFFFFFFFF), 0.35);
+        surface3 = _shift(obg, -0.05);
+        raised = const Color(0xFFFFFFFF);
+        borderSubtle = _shift(obg, -0.07);
+        border = _shift(obg, -0.11);
+        borderStrong = _shift(obg, -0.2);
+        editorBg = surface;
+        text = const Color(0xFF1A1D23);
+        textSecondary = const Color(0xFF545B68);
+        textTertiary = const Color(0xFF868D99);
+      } else {
+        // a dark page: slightly lighter cards and lines, light text
+        surface = _shift(obg, 0.035);
+        surface2 = _shift(obg, 0.065);
+        surface3 = _shift(obg, 0.10);
+        raised = _shift(obg, 0.125);
+        borderSubtle = _shift(obg, 0.105);
+        border = _shift(obg, 0.15);
+        borderStrong = _shift(obg, 0.24);
+        editorBg = _shift(obg, 0.012);
+        text = const Color(0xFFE7EAEE);
+        textSecondary = const Color(0xFFA8B0BC);
+        textTertiary = const Color(0xFF6B7280);
+      }
+    }
+    final osurface = ov('surface');
+    if (osurface != null) {
+      surface = osurface;
+      surface2 = _mix(osurface, bg, 0.5);
+      raised = osurface;
+    }
+    surface3 = ov('surface3') ?? surface3;
+    final oborder = ov('border');
+    if (oborder != null) {
+      border = oborder;
+      borderSubtle = _mix(oborder, surface, 0.5);
+      borderStrong = _shift(oborder, dark ? 0.1 : -0.1);
+    }
+    final otext = ov('text');
+    if (otext != null) {
+      text = otext;
+      textSecondary = _mix(otext, bg, 0.3);
+      textTertiary = _mix(otext, bg, 0.55);
+    }
+    textSecondary = ov('textSecondary') ?? textSecondary;
+    editorBg = ov('editorBg') ?? editorBg;
+    if (highContrast) {
+      border = borderStrong;
+      borderSubtle = borderStrong;
+      textSecondary = _mix(textSecondary, text, 0.55);
+      textTertiary = _mix(textTertiary, text, 0.5);
+    }
     return base.copyWith(
       amber: accent,
-      bg: Color(c[0]),
-      surface: Color(c[1]),
-      surface2: Color(c[2]),
-      surface3: Color(c[3]),
-      raised: Color(c[4]),
-      borderSubtle: Color(c[5]),
-      border: Color(c[6]),
-      borderStrong: Color(c[7]),
-      editorBg: Color(c[8]),
-      text: c.length > 9 ? Color(c[9]) : null,
-      textSecondary: c.length > 9 ? Color(c[10]) : null,
-      textTertiary: c.length > 9 ? Color(c[11]) : null,
+      blue: ov('blue'),
+      green: ov('green'),
+      red: ov('red'),
+      violet: ov('violet'),
+      bg: bg,
+      surface: surface,
+      surface2: surface2,
+      surface3: surface3,
+      raised: raised,
+      borderSubtle: borderSubtle,
+      border: border,
+      borderStrong: borderStrong,
+      editorBg: editorBg,
+      text: text,
+      textSecondary: textSecondary,
+      textTertiary: textTertiary,
     );
   }
 
@@ -186,13 +278,43 @@ class PfMotion {
   static Duration scale(Duration d) => level == 'off' ? Duration.zero : (level == 'reduced' ? Duration(milliseconds: (d.inMilliseconds * 0.55).round()) : d);
 }
 
+/// Corner style chosen in Customize (sharp | rounded | soft), readable from places that have no BuildContext.
+class PfShape {
+  PfShape._();
+  static double scale = 1.0;
+
+  static void set(String corners) => scale = corners == 'sharp' ? 0.35 : (corners == 'soft' ? 1.5 : 1.0);
+
+  /// A corner radius of [base] (the design value) scaled to the user's choice.
+  static double r(double base) => base * scale;
+}
+
 class AppTheme {
   AppTheme._();
 
   static const List<String> uiFontFallback = ['Inter', 'SF Pro Text', 'Roboto', 'Segoe UI', 'sans-serif'];
 
+  /// The font stack for a UI font id from Customize (inter | system | jetbrains | plex | fira).
+  static List<String> fontStack(String id) {
+    switch (id) {
+      case 'system':
+        return const ['Roboto', 'SF Pro Text', 'Segoe UI', 'sans-serif'];
+      case 'jetbrains':
+        return const ['JetBrains Mono', 'Menlo', 'Roboto Mono', 'monospace'];
+      case 'plex':
+        return const ['IBM Plex Mono', 'Menlo', 'Roboto Mono', 'monospace'];
+      case 'fira':
+        return const ['Fira Code', 'Menlo', 'Roboto Mono', 'monospace'];
+      default:
+        return uiFontFallback;
+    }
+  }
+
   /// [density]: compact | comfortable | spacious. [motion]: full | reduced | off.
-  static ThemeData build(PfPalette p, {String density = 'comfortable', String motion = 'full'}) {
+  static ThemeData build(PfPalette p, {String density = 'comfortable', String motion = 'full', String uiFont = 'inter', String corners = 'rounded'}) {
+    final shape = corners == 'sharp' ? 0.35 : (corners == 'soft' ? 1.5 : 1.0);
+    double r(double v) => v * shape;
+    final stack = fontStack(uiFont);
     final vd = density == 'compact' ? const VisualDensity(horizontal: -2, vertical: -2) : (density == 'spacious' ? VisualDensity.standard : const VisualDensity(horizontal: -1, vertical: -1));
     final scheme = ColorScheme(
       brightness: p.brightness,
@@ -207,7 +329,7 @@ class AppTheme {
     );
     final base = ThemeData(brightness: p.brightness, useMaterial3: true,
       visualDensity: vd, colorScheme: scheme);
-    final text = base.textTheme.apply(bodyColor: p.text, displayColor: p.text, fontFamily: uiFontFallback.first, fontFamilyFallback: uiFontFallback);
+    final text = base.textTheme.apply(bodyColor: p.text, displayColor: p.text, fontFamily: stack.first, fontFamilyFallback: stack);
     return base.copyWith(
       extensions: [PfThemeExt(p)],
       scaffoldBackgroundColor: p.bg,
@@ -237,9 +359,9 @@ class AppTheme {
         filled: true,
         fillColor: p.surface,
         contentPadding: const EdgeInsets.symmetric(horizontal: 13, vertical: 10),
-        border: OutlineInputBorder(borderRadius: BorderRadius.circular(12), borderSide: BorderSide(color: p.border)),
-        enabledBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(12), borderSide: BorderSide(color: p.border)),
-        focusedBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(12), borderSide: BorderSide(color: p.blue, width: 1.3)),
+        border: OutlineInputBorder(borderRadius: BorderRadius.circular(r(12)), borderSide: BorderSide(color: p.border)),
+        enabledBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(r(12)), borderSide: BorderSide(color: p.border)),
+        focusedBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(r(12)), borderSide: BorderSide(color: p.blue, width: 1.3)),
         hintStyle: TextStyle(color: p.textTertiary),
       ),
       filledButtonTheme: FilledButtonThemeData(
@@ -249,7 +371,7 @@ class AppTheme {
           minimumSize: const Size(40, 40),
           padding: const EdgeInsets.symmetric(horizontal: 18),
           elevation: 0,
-          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(r(12))),
           textStyle: const TextStyle(fontWeight: FontWeight.w700, fontSize: 13.5, letterSpacing: 0.1),
         ),
       ),
@@ -261,7 +383,7 @@ class AppTheme {
           padding: const EdgeInsets.symmetric(horizontal: 18),
           textStyle: const TextStyle(fontWeight: FontWeight.w600, fontSize: 13.5),
           side: BorderSide(color: p.border),
-          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(r(12))),
         ),
       ),
       textButtonTheme: TextButtonThemeData(style: TextButton.styleFrom(foregroundColor: p.amber)),
@@ -269,19 +391,19 @@ class AppTheme {
         backgroundColor: p.surface3,
         side: BorderSide(color: p.border),
         labelStyle: TextStyle(color: p.textSecondary, fontSize: 12.5, fontWeight: FontWeight.w500),
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(r(10))),
       ),
       bottomSheetTheme: BottomSheetThemeData(
         backgroundColor: p.surface,
         surfaceTintColor: Colors.transparent,
         dragHandleColor: p.borderStrong,
         dragHandleSize: const Size(38, 4),
-        shape: RoundedRectangleBorder(borderRadius: const BorderRadius.vertical(top: Radius.circular(24)), side: BorderSide(color: p.border)),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(r(24))), side: BorderSide(color: p.border)),
       ),
       dialogTheme: DialogThemeData(
         backgroundColor: p.surface,
         surfaceTintColor: Colors.transparent,
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20), side: BorderSide(color: p.border)),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(r(20)), side: BorderSide(color: p.border)),
       ),
       tabBarTheme: TabBarThemeData(
         labelColor: p.amber,
@@ -296,7 +418,7 @@ class AppTheme {
         behavior: SnackBarBehavior.floating,
         elevation: 6,
         insetPadding: const EdgeInsets.fromLTRB(14, 0, 14, 14),
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14), side: BorderSide(color: p.borderStrong)),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(r(14)), side: BorderSide(color: p.borderStrong)),
       ),
       pageTransitionsTheme: motion == 'off'
           ? const PageTransitionsTheme(builders: {
@@ -313,11 +435,11 @@ class AppTheme {
         surfaceTintColor: Colors.transparent,
         elevation: 10,
         shadowColor: const Color(0x99000000),
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14), side: BorderSide(color: p.borderStrong)),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(r(14)), side: BorderSide(color: p.borderStrong)),
         textStyle: TextStyle(color: p.text, fontSize: 14, fontWeight: FontWeight.w500),
       ),
       tooltipTheme: TooltipThemeData(
-        decoration: BoxDecoration(color: p.raised, borderRadius: BorderRadius.circular(8), border: Border.all(color: p.borderStrong)),
+        decoration: BoxDecoration(color: p.raised, borderRadius: BorderRadius.circular(r(8)), border: Border.all(color: p.borderStrong)),
         textStyle: TextStyle(color: p.text, fontSize: 12),
         waitDuration: const Duration(milliseconds: 500),
       ),
