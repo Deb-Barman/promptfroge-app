@@ -23,14 +23,14 @@ class PfCard extends StatelessWidget {
     final p = context.pf;
     return Material(
       color: color ?? p.surface,
-      borderRadius: BorderRadius.circular(12),
+      borderRadius: BorderRadius.circular(PfShape.r(12)),
       child: InkWell(
-        borderRadius: BorderRadius.circular(12),
+        borderRadius: BorderRadius.circular(PfShape.r(12)),
         onTap: onTap,
         onLongPress: onLongPress,
         child: Container(
           padding: padding,
-          decoration: BoxDecoration(borderRadius: BorderRadius.circular(12), border: Border.all(color: borderColor ?? p.borderSubtle)),
+          decoration: BoxDecoration(borderRadius: BorderRadius.circular(PfShape.r(12)), border: Border.all(color: borderColor ?? p.borderSubtle)),
           child: child,
         ),
       ),

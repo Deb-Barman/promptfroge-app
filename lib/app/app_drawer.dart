@@ -55,7 +55,7 @@ class AppDrawer extends ConsumerWidget {
     if (it.route != currentPath) context.go(it.route);
   }
 
-  Widget _tile(BuildContext context, PfPalette p, _Item it, {int badge = 0}) {
+  Widget _tile(BuildContext context, PfPalette p, _Item it, {int badge = 0, String? label, Color? tint}) {
     final selected = it.route == currentPath;
     return Padding(
       padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 1.5),
@@ -68,10 +68,10 @@ class AppDrawer extends ConsumerWidget {
           child: Padding(
             padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 11),
             child: Row(children: [
-              Icon(it.icon, size: 20, color: selected ? p.amber : p.textSecondary),
+              Icon(it.icon, size: 20, color: selected ? p.amber : (tint ?? p.textSecondary)),
               const SizedBox(width: 14),
               Expanded(
-                child: Text(it.label, style: TextStyle(fontSize: 15, fontWeight: selected ? FontWeight.w700 : FontWeight.w500, color: selected ? p.amber : p.text)),
+                child: Text(label ?? it.label, style: TextStyle(fontSize: 15, fontWeight: selected ? FontWeight.w700 : FontWeight.w500, color: selected ? p.amber : p.text)),
               ),
               if (badge > 0)
                 Container(
@@ -94,6 +94,12 @@ class AppDrawer extends ConsumerWidget {
     final trashCount = ref.watch(trashListProvider).valueOrNull?.length ?? 0;
     final cz = ref.watch(customizeProvider);
     final byRoute = {for (final i in [..._main, ..._extra]) i.route: i};
+    // The name and icon colour the user gave an entry in Customize.
+    Widget tile(_Item it, {int badge = 0}) {
+      final sec = cz.sections[it.route];
+      return _tile(context, p, it, badge: badge, label: cz.navLabel(it.route, it.label), tint: sec != null && sec.accent != 0 ? Color(sec.accent) : null);
+    }
+
     // The menu as the user arranged it: their order, without the entries they hid.
     final mainItems = [for (final d in cz.orderedNav(extra: false)) if (cz.navVisible(d.route) && byRoute[d.route] != null) byRoute[d.route]!];
     final extraItems = [for (final d in cz.orderedNav(extra: true)) if (cz.navVisible(d.route) && byRoute[d.route] != null) byRoute[d.route]!];
@@ -110,7 +116,7 @@ class AppDrawer extends ConsumerWidget {
               const SizedBox(width: 12),
               Expanded(
                 child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                  const Text('Prompt Forge', style: TextStyle(fontSize: 17, fontWeight: FontWeight.w800)),
+                  Text(cz.drawerTitle, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w800)),
                   Text('Local-first · works offline', style: TextStyle(fontSize: 11.5, color: p.textTertiary)),
                 ]),
               ),
@@ -146,9 +152,9 @@ class AppDrawer extends ConsumerWidget {
           ),
           Expanded(
             child: ListView(padding: const EdgeInsets.only(top: 4, bottom: 8), children: [
-              for (final it in mainItems) _tile(context, p, it),
+              for (final it in mainItems) tile(it),
               if (mainItems.isNotEmpty && extraItems.isNotEmpty) Padding(padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 8), child: Divider(height: 1, color: p.border)),
-              for (final it in extraItems) _tile(context, p, it, badge: it.route == '/trash' ? trashCount : 0),
+              for (final it in extraItems) tile(it, badge: it.route == '/trash' ? trashCount : 0),
               Padding(
                 padding: const EdgeInsets.fromLTRB(14, 8, 14, 0),
                 child: Wrap(spacing: 8, runSpacing: 8, children: [
@@ -173,7 +179,7 @@ class AppDrawer extends ConsumerWidget {
             ]),
           ),
           Divider(height: 1, color: p.border),
-          Padding(padding: const EdgeInsets.symmetric(vertical: 6), child: Column(mainAxisSize: MainAxisSize.min, children: [_tile(context, p, _customize), _tile(context, p, _settings)])),
+          Padding(padding: const EdgeInsets.symmetric(vertical: 6), child: Column(mainAxisSize: MainAxisSize.min, children: [tile(_customize), tile(_settings)])),
         ]),
       ),
     );

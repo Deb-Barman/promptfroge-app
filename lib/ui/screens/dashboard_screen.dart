@@ -110,7 +110,7 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
                 const SizedBox(height: 10),
                 Text(_greeting(), style: TextStyle(fontSize: 14.5, color: p.textSecondary)),
                 const SizedBox(height: 2),
-                Text('Your prompt workshop', style: TextStyle(fontSize: 26, fontWeight: FontWeight.w800, letterSpacing: -0.5, color: p.text)),
+                Text(cz.dashTitle, style: TextStyle(fontSize: 26, fontWeight: FontWeight.w800, letterSpacing: -0.5, color: p.text)),
                 const SizedBox(height: 16),
                 Wrap(spacing: 8, runSpacing: 8, crossAxisAlignment: WrapCrossAlignment.center, children: [
                   PfIconBtn(icon: Icons.calendar_today_outlined, tooltip: 'Search by date', onPressed: () => context.go('/date-search')),

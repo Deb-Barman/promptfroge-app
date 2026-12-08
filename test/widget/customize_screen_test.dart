@@ -58,4 +58,36 @@ void main() {
     final ctx = tester.element(find.byType(Scaffold).first);
     expect(Theme.of(ctx).colorScheme.primary, const Color(0xFF3FB8D9));
   });
+
+  testWidgets('the search box narrows the groups', (tester) async {
+    final c = await _container();
+    await _pumpApp(tester, c);
+    await _openDrawer(tester);
+    await tester.tap(find.text('Customize').last);
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byType(TextField).first, 'font');
+    await tester.pumpAndSettle();
+    expect(find.text('Font & shape'), findsOneWidget);
+    expect(find.text('One-tap looks'), findsNothing);
+    await tester.enterText(find.byType(TextField).first, 'zzzzqq');
+    await tester.pumpAndSettle();
+    expect(find.textContaining('Nothing matches'), findsOneWidget);
+  });
+
+  testWidgets('a renamed menu entry and menu title show in the drawer', (tester) async {
+    final c = await _container();
+    c.read(customizeProvider.notifier).set(const Customization(navLabels: {'/library': 'Vault'}, drawerTitle: 'My Forge'));
+    await _pumpApp(tester, c);
+    await _openDrawer(tester);
+    expect(find.text('Vault'), findsWidgets);
+    expect(find.text('My Forge'), findsOneWidget);
+  });
+
+  testWidgets('a custom page background reaches the scaffold', (tester) async {
+    final c = await _container();
+    c.read(customizeProvider.notifier).set(const Customization(darkColors: {'bg': 0xFF102030}));
+    await _pumpApp(tester, c);
+    final ctx = tester.element(find.byType(Scaffold).first);
+    expect(Theme.of(ctx).scaffoldBackgroundColor, const Color(0xFF102030));
+  });
 }

@@ -5,10 +5,12 @@ import 'package:go_router/go_router.dart';
 import '../../app/app_drawer.dart';
 import '../../app/nav_history.dart';
 import '../../state/brain_provider.dart';
+import '../../state/customize.dart';
 import '../../state/device_settings.dart';
 import '../../state/vault_notifier.dart';
 import '../search_sheet.dart';
 import '../theme/app_theme.dart';
+import '../theme/section_theme.dart';
 import 'brain_sheet.dart';
 import 'brand_logo.dart';
 import 'common.dart';
@@ -87,7 +89,13 @@ class _PfChromeState extends ConsumerState<PfChrome> {
 
   @override
   Widget build(BuildContext context) {
-    final p = context.pf;
+    // The colours the user picked for this screen (Customize > Sections & colours). Without any, the app theme is used
+    // untouched, and the Theme widget below stays in the same place in the tree either way, so no screen loses its state.
+    final cz = ref.watch(customizeProvider);
+    final baseTheme = Theme.of(context);
+    final sec = cz.sections[widget.currentPath];
+    final themed = (sec == null || sec.isEmpty) ? baseTheme : appThemeFor(cz, baseTheme.brightness, path: widget.currentPath);
+    final p = themed.extension<PfThemeExt>()?.palette ?? context.pf;
     final zen = ref.watch(zenModeProvider);
     final kb = MediaQuery.of(context).viewInsets.bottom > 0;
     final page = PfChromeScope(openDrawer: _openDrawer, child: widget.child);
@@ -107,7 +115,7 @@ class _PfChromeState extends ConsumerState<PfChrome> {
         ]),
       );
     }
-    return PopScope(canPop: false, onPopInvokedWithResult: _onBack, child: scaffold);
+    return Theme(data: themed, child: PopScope(canPop: false, onPopInvokedWithResult: _onBack, child: scaffold));
   }
 }
 
@@ -295,9 +303,9 @@ class PfBtn extends StatelessWidget {
       opacity: onPressed == null ? 0.45 : 1,
       child: Material(
         color: primary ? p.amber : p.surface3,
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8), side: BorderSide(color: primary ? p.amber : p.border)),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(PfShape.r(8)), side: BorderSide(color: primary ? p.amber : p.border)),
         child: InkWell(
-          borderRadius: BorderRadius.circular(8),
+          borderRadius: BorderRadius.circular(PfShape.r(8)),
           onTap: onPressed,
           child: Padding(
             padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
@@ -326,8 +334,8 @@ class PfIconBtn extends StatelessWidget {
       message: tooltip,
       child: Material(
         color: p.surface3,
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8), side: BorderSide(color: p.border)),
-        child: InkWell(borderRadius: BorderRadius.circular(8), onTap: onPressed, child: SizedBox(width: 40, height: 40, child: Icon(icon, size: 19, color: p.textSecondary))),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(PfShape.r(8)), side: BorderSide(color: p.border)),
+        child: InkWell(borderRadius: BorderRadius.circular(PfShape.r(8)), onTap: onPressed, child: SizedBox(width: 40, height: 40, child: Icon(icon, size: 19, color: p.textSecondary))),
       ),
     );
   }
