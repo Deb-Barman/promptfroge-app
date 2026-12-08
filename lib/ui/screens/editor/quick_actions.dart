@@ -10,6 +10,7 @@ import '../../../state/customize.dart';
 import '../../theme/app_theme.dart';
 import '../../widgets/common.dart';
 import '../customize_screen.dart' show showQuickChipsEditor;
+import '../dna_settings.dart' show showDnaElementForm, showDnaElementsEditor;
 import 'editor_tools.dart';
 
 /// One round-cornered icon button of the editor's action rail.
@@ -151,7 +152,7 @@ class EditorQuickTools extends ConsumerWidget {
         children: [
           for (final t in shown) Padding(padding: const EdgeInsets.only(right: 6), child: _ToolChip(icon: t.$2, label: t.$3, onTap: t.$4)),
           if (showChips) ...[
-            for (final c in cz.chips) Padding(padding: const EdgeInsets.only(right: 6), child: _ToolChip(icon: Icons.short_text, label: c.label, onTap: () => host.insertAtCursor(c.text))),
+            for (final c in cz.chips) Padding(padding: const EdgeInsets.only(right: 6), child: _ToolChip(icon: Icons.short_text, label: c.label, color: c.color == 0 ? null : Color(c.color), onTap: () => host.insertAtCursor(c.text), onLongPress: () => showQuickChipsEditor(context))),
             Padding(padding: const EdgeInsets.only(right: 6), child: _ToolChip(icon: cz.chips.isEmpty ? Icons.add : Icons.edit_outlined, label: cz.chips.isEmpty ? 'Add my chip' : 'Edit my chips', onTap: () => showQuickChipsEditor(context))),
           ],
         ],
@@ -164,24 +165,30 @@ class _ToolChip extends StatelessWidget {
   final IconData icon;
   final String label;
   final VoidCallback onTap;
-  const _ToolChip({required this.icon, required this.label, required this.onTap});
+  final VoidCallback? onLongPress;
+
+  /// A colour the user gave this chip (null = the normal tool-chip colour).
+  final Color? color;
+  const _ToolChip({required this.icon, required this.label, required this.onTap, this.onLongPress, this.color});
 
   @override
   Widget build(BuildContext context) {
     final p = context.pf;
+    final fg = color ?? p.textSecondary;
     return Material(
-      color: p.surface3,
-      borderRadius: BorderRadius.circular(10),
+      color: color == null ? p.surface3 : color!.withValues(alpha: 0.14),
+      borderRadius: BorderRadius.circular(PfShape.r(10)),
       child: InkWell(
-        borderRadius: BorderRadius.circular(10),
+        borderRadius: BorderRadius.circular(PfShape.r(10)),
         onTap: onTap,
+        onLongPress: onLongPress,
         child: Container(
           padding: const EdgeInsets.symmetric(horizontal: 11),
-          decoration: BoxDecoration(borderRadius: BorderRadius.circular(10), border: Border.all(color: p.borderSubtle)),
+          decoration: BoxDecoration(borderRadius: BorderRadius.circular(PfShape.r(10)), border: Border.all(color: color == null ? p.borderSubtle : color!.withValues(alpha: 0.6))),
           child: Row(mainAxisSize: MainAxisSize.min, children: [
-            Icon(icon, size: 15, color: p.textSecondary),
+            Icon(icon, size: 15, color: fg),
             const SizedBox(width: 6),
-            Text(label, style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600, color: p.textSecondary)),
+            Text(label, style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600, color: fg)),
           ]),
         ),
       ),
@@ -191,7 +198,9 @@ class _ToolChip extends StatelessWidget {
 
 /// The coloured prompt-section chips (+ Role, + Context …) as one scrollable row. The brain orders them by
 /// what this user normally writes next and marks the sections their prompts usually have but this one lacks.
-class EditorBlocksRow extends StatelessWidget {
+/// The last chip, "New", lets the user add a section of their own (Format, Tone, Audience …); long-press a chip to
+/// edit or recolour it; the small gear opens the full list.
+class EditorBlocksRow extends ConsumerWidget {
   final EditorHost host;
   final List<BlockHint>? hints;
   const EditorBlocksRow({super.key, required this.host, this.hints});
@@ -209,8 +218,9 @@ class EditorBlocksRow extends StatelessWidget {
   }
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
     final p = context.pf;
+    final style = ref.watch(customizeProvider.select((c) => c.chipStyle));
     final byId = {for (final h in hints ?? const <BlockHint>[]) h.id: h};
     final blocks = DnaRegistry.activeBlockTypes;
     if (byId.isNotEmpty) {
@@ -232,6 +242,13 @@ class EditorBlocksRow extends StatelessWidget {
         return order[a.id]!.compareTo(order[b.id]!);
       });
     }
+
+    void editBlock(BlockType b) {
+      final hit = DnaRegistry.all.where((e) => e.id == b.id);
+      if (hit.isEmpty) return;
+      showDnaElementForm(context, ref, existing: hit.first);
+    }
+
     return Container(
       height: 46,
       decoration: BoxDecoration(color: p.surface, border: Border(top: BorderSide(color: p.borderSubtle), bottom: BorderSide(color: p.borderSubtle))),
@@ -242,8 +259,46 @@ class EditorBlocksRow extends StatelessWidget {
           for (final b in blocks)
             Padding(
               padding: const EdgeInsets.only(right: 7),
-              child: _BlockPill(block: b, color: pfColor(b.color), present: byId[b.id]?.present ?? false, recommended: byId[b.id]?.recommended ?? false, onTap: () => _insert(b)),
+              child: _BlockPill(
+                block: b,
+                color: pfColor(b.color),
+                style: style,
+                present: byId[b.id]?.present ?? false,
+                recommended: byId[b.id]?.recommended ?? false,
+                onTap: () => _insert(b),
+                onLongPress: () => editBlock(b),
+              ),
             ),
+          // Add your own section: Role, Task, Format … whatever this prompt needs.
+          Padding(
+            padding: const EdgeInsets.only(right: 7),
+            child: Tooltip(
+              message: 'Add your own section chip',
+              child: GestureDetector(
+                onTap: () => showDnaElementForm(context, ref),
+                child: Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 12),
+                  decoration: BoxDecoration(color: p.amber.withValues(alpha: 0.12), borderRadius: BorderRadius.circular(20), border: Border.all(color: p.amber.withValues(alpha: 0.7))),
+                  child: Row(mainAxisSize: MainAxisSize.min, children: [
+                    Icon(Icons.add_circle_outline, size: 15, color: p.amber),
+                    const SizedBox(width: 5),
+                    Text('New', style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700, color: p.amber)),
+                  ]),
+                ),
+              ),
+            ),
+          ),
+          Tooltip(
+            message: 'Manage section chips',
+            child: GestureDetector(
+              onTap: () => showDnaElementsEditor(context),
+              child: Container(
+                width: 32,
+                decoration: BoxDecoration(color: p.surface3, borderRadius: BorderRadius.circular(20), border: Border.all(color: p.border)),
+                child: Icon(Icons.tune, size: 16, color: p.textSecondary),
+              ),
+            ),
+          ),
         ],
       ),
     );
@@ -255,19 +310,34 @@ class _BlockPill extends StatelessWidget {
   final Color color;
   final bool present;
   final bool recommended;
+
+  /// soft | solid | outline (Customize > Editor)
+  final String style;
   final VoidCallback onTap;
-  const _BlockPill({required this.block, required this.color, required this.present, required this.recommended, required this.onTap});
+  final VoidCallback? onLongPress;
+  const _BlockPill({required this.block, required this.color, required this.present, required this.recommended, required this.onTap, this.style = 'soft', this.onLongPress});
 
   @override
   Widget build(BuildContext context) {
-    final fg = present ? color.withValues(alpha: 0.55) : color;
+    final solid = style == 'solid' && !present;
+    final onSolid = ThemeData.estimateBrightnessForColor(color) == Brightness.dark ? Colors.white : const Color(0xFF111111);
+    final fg = solid ? onSolid : (present ? color.withValues(alpha: 0.55) : color);
+    final Color fill;
+    if (style == 'outline') {
+      fill = Colors.transparent;
+    } else if (solid) {
+      fill = color.withValues(alpha: recommended ? 1 : 0.9);
+    } else {
+      fill = color.withValues(alpha: present ? 0.06 : (recommended ? 0.2 : 0.12));
+    }
     return GestureDetector(
       onTap: onTap,
+      onLongPress: onLongPress,
       child: AnimatedContainer(
-        duration: const Duration(milliseconds: 180),
+        duration: PfMotion.scale(const Duration(milliseconds: 180)),
         padding: const EdgeInsets.symmetric(horizontal: 11),
         decoration: BoxDecoration(
-          color: color.withValues(alpha: present ? 0.06 : (recommended ? 0.2 : 0.12)),
+          color: fill,
           borderRadius: BorderRadius.circular(20),
           border: Border.all(color: recommended ? color : color.withValues(alpha: present ? 0.3 : 0.55), width: recommended ? 1.4 : 1),
           boxShadow: recommended ? [BoxShadow(color: color.withValues(alpha: 0.35), blurRadius: 8)] : null,
