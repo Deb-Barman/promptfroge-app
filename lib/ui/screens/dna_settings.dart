@@ -5,6 +5,7 @@ import '../../domain/engines/dna_registry.dart';
 import '../../domain/models.dart';
 import '../../state/vault_notifier.dart';
 import '../theme/app_theme.dart';
+import '../widgets/color_picker.dart';
 import '../widgets/common.dart';
 import '../widgets/pf_chrome.dart';
 
@@ -31,6 +32,56 @@ String dnaSummary() {
   return '$active active${mine > 0 ? ' · $mine of your own' : ''}';
 }
 
+/// Ready-made elements offered when the user adds a new one (tap one to fill the form, then change anything).
+class DnaStarter {
+  final String label;
+  final int color;
+  final List<String> keywords;
+  final String seed;
+  const DnaStarter(this.label, this.color, this.keywords, this.seed);
+}
+
+const List<DnaStarter> kDnaStarters = [
+  DnaStarter('Format', 0xFFE8A33D, ['format', 'layout', 'structure'], 'Format:\n- '),
+  DnaStarter('Tone', 0xFFE5527A, ['tone', 'voice', 'friendly', 'formal'], 'Tone:\n'),
+  DnaStarter('Audience', 0xFF4FC3D9, ['audience', 'reader', 'target'], 'Audience:\n'),
+  DnaStarter('Persona', 0xFF9B7FE0, ['persona', 'character'], 'Persona:\n'),
+  DnaStarter('Steps', 0xFF4FAE7A, ['steps', 'step by step', 'process'], 'Steps:\n1. '),
+  DnaStarter('Language', 0xFF5B8DEF, ['language', 'translate'], 'Language:\n'),
+  DnaStarter('Length', 0xFFF07A3A, ['length', 'words', 'short', 'long'], 'Length:\n'),
+  DnaStarter('Style', 0xFFD97BD0, ['style', 'writing style'], 'Style:\n'),
+  DnaStarter('Rules', 0xFFE55A5A, ['rules', 'must', 'never', 'always'], 'Rules:\n- '),
+  DnaStarter('Reasoning', 0xFF2FB5B0, ['reasoning', 'think', 'explain your'], 'Reasoning:\nThink step by step before answering.\n'),
+  DnaStarter('Tools', 0xFFA3C95B, ['tools', 'functions', 'search'], 'Tools:\n- '),
+  DnaStarter('Sources', 0xFF7FB3E0, ['sources', 'cite', 'references'], 'Sources:\n- '),
+  DnaStarter('Questions', 0xFFF2C94C, ['questions', 'ask me', 'clarify'], 'Questions:\nAsk me before you start if anything is unclear.\n'),
+  DnaStarter('Success criteria', 0xFFC9A15A, ['success', 'done when', 'criteria'], 'Success criteria:\n- '),
+];
+
+List<DnaElement> _workingList() => [for (final e in DnaRegistry.all) e.clone()];
+
+Future<void> _saveDnaList(WidgetRef ref, List<DnaElement> list) => ref.read(vaultProvider.notifier).updateSettings(ref.read(vaultProvider).data.settings.clone()..dnaElements = list);
+
+/// Opens the form to add a new Prompt DNA element (the + chip row's "New" button), or to edit [existing]. Saves straight
+/// into the vault settings, so the chip appears in the editor at once.
+Future<void> showDnaElementForm(BuildContext context, WidgetRef ref, {DnaElement? existing}) async {
+  final result = await showPfSheet<DnaElement>(
+    context,
+    title: existing == null ? 'New section chip' : 'Edit ${existing.label}',
+    full: true,
+    builder: (ctx) => _ElementForm(existing: existing, takenLabels: {for (final e in DnaRegistry.all) if (e.id != existing?.id) e.label.trim().toLowerCase()}),
+  );
+  if (result == null) return;
+  final list = _workingList();
+  final i = list.indexWhere((e) => e.id == result.id);
+  if (i >= 0) {
+    list[i] = result;
+  } else {
+    list.add(result);
+  }
+  await _saveDnaList(ref, list);
+}
+
 /// Opens the editor for the Prompt DNA elements: add, rename, recolour, re-word, reorder, hide, delete.
 Future<void> showDnaElementsEditor(BuildContext context) {
   return showPfSheet<void>(context, title: 'Prompt DNA elements', full: true, builder: (_) => const _DnaEditor());
@@ -50,23 +101,7 @@ class _DnaEditor extends ConsumerWidget {
     List<DnaElement> working() => [for (final e in DnaRegistry.all) e.clone()];
     Future<void> save(List<DnaElement> list) => vn.updateSettings(ref.read(vaultProvider).data.settings.clone()..dnaElements = list);
 
-    Future<void> edit(DnaElement? existing) async {
-      final result = await showPfSheet<DnaElement>(
-        context,
-        title: existing == null ? 'New DNA element' : 'Edit ${existing.label}',
-        full: true,
-        builder: (ctx) => _ElementForm(existing: existing, takenLabels: {for (final e in DnaRegistry.all) if (e.id != existing?.id) e.label.trim().toLowerCase()}),
-      );
-      if (result == null) return;
-      final list = working();
-      final i = list.indexWhere((e) => e.id == result.id);
-      if (i >= 0) {
-        list[i] = result;
-      } else {
-        list.add(result);
-      }
-      await save(list);
-    }
+    Future<void> edit(DnaElement? existing) => showDnaElementForm(context, ref, existing: existing);
 
     Future<void> toggle(DnaElement e, bool on) async {
       final list = working();
@@ -129,7 +164,18 @@ class _DnaEditor extends ConsumerWidget {
               decoration: BoxDecoration(color: p.surface, borderRadius: BorderRadius.circular(12), border: Border.all(color: p.borderSubtle)),
               child: Row(children: [
                 ReorderableDragStartListener(index: i, child: Padding(padding: const EdgeInsets.fromLTRB(12, 14, 8, 14), child: Icon(Icons.drag_indicator, size: 20, color: p.textTertiary))),
-                Container(width: 12, height: 12, decoration: BoxDecoration(color: pfColor(e.color).withValues(alpha: e.enabled ? 1 : 0.35), borderRadius: BorderRadius.circular(4))),
+                GestureDetector(
+                  onTap: () async {
+                    final v = await showPfColorPicker(context, initial: e.color, title: 'Colour of ${e.label}');
+                    if (v == null || v == kPfColorReset) return;
+                    final list = working();
+                    final k = list.indexWhere((x) => x.id == e.id);
+                    if (k < 0) return;
+                    list[k].color = v;
+                    await save(list);
+                  },
+                  child: Container(width: 20, height: 20, decoration: BoxDecoration(color: pfColor(e.color).withValues(alpha: e.enabled ? 1 : 0.35), borderRadius: BorderRadius.circular(6), border: Border.all(color: p.text.withValues(alpha: 0.25)))),
+                ),
                 const SizedBox(width: 10),
                 Expanded(
                   child: InkWell(
@@ -196,6 +242,16 @@ class _ElementFormState extends State<_ElementForm> {
   late final TextEditingController _keywords = TextEditingController(text: widget.existing?.keywords.join(', ') ?? '');
   late final TextEditingController _seed = TextEditingController(text: widget.existing?.seed ?? '');
   late int _color = widget.existing?.color ?? _kSwatches[2];
+
+  void _useStarter(DnaStarter st) {
+    setState(() {
+      _label.text = st.label;
+      _keywords.text = st.keywords.join(', ');
+      _seed.text = st.seed;
+      _color = st.color;
+      _error = null;
+    });
+  }
   String? _error;
 
   @override
@@ -249,21 +305,17 @@ class _ElementFormState extends State<_ElementForm> {
           padding: const EdgeInsets.fromLTRB(20, 0, 20, 12),
           keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
           child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            if (widget.existing == null) ...[
+              _label2(p, 'Quick start', 'Tap one to fill everything in, then change what you like.'),
+              Wrap(spacing: 8, runSpacing: 8, children: [
+                for (final st in kDnaStarters)
+                  if (!widget.takenLabels.contains(st.label.toLowerCase())) PfChip(label: st.label, color: pfColor(st.color), selected: _label.text.trim().toLowerCase() == st.label.toLowerCase(), onTap: () => _useStarter(st)),
+              ]),
+            ],
             _label2(p, 'Name', ''),
             TextField(controller: _label, textCapitalization: TextCapitalization.words, decoration: InputDecoration(hintText: 'e.g. Tone of voice', errorText: _error), onChanged: (_) => setState(() => _error = null)),
-            _label2(p, 'Colour', ''),
-            Wrap(spacing: 10, runSpacing: 10, children: [
-              for (final c in _kSwatches)
-                GestureDetector(
-                  onTap: () => setState(() => _color = c),
-                  child: Container(
-                    width: 34,
-                    height: 34,
-                    decoration: BoxDecoration(color: pfColor(c), borderRadius: BorderRadius.circular(10), border: Border.all(color: _color == c ? p.text : Colors.transparent, width: 2.5)),
-                    child: _color == c ? const Icon(Icons.check, size: 18, color: Color(0xFF111111)) : null,
-                  ),
-                ),
-            ]),
+            _label2(p, 'Colour', 'Tap the rainbow circle to pick any colour you like.'),
+            PfColorChoice(value: _color, quick: _kSwatches, onChanged: (v) => setState(() => _color = v)),
             _label2(p, 'Detect it by these words', 'Comma separated. The DNA strip lights up when any of them (or a “Name:” heading) appears in the prompt.'),
             TextField(controller: _keywords, minLines: 1, maxLines: 3, decoration: const InputDecoration(hintText: 'e.g. friendly, formal tone, voice')),
             _label2(p, 'Starter text', 'What the + chip inserts. Leave empty for the name followed by a colon.'),
