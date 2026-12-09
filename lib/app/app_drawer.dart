@@ -2,8 +2,10 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
+import '../domain/engines/storage.dart';
 import '../state/customize.dart';
 import '../state/device_settings.dart';
+import '../state/storage_policy.dart';
 import '../state/trash_provider.dart';
 import '../ui/onboarding.dart';
 import '../ui/quick_capture.dart';
@@ -39,6 +41,7 @@ const List<_Item> _extra = [
   _Item(Icons.hub_outlined, 'Links graph', '/graph'),
   _Item(Icons.event_note_outlined, 'Search by date', '/date-search'),
   _Item(Icons.import_export, 'Import / Export', '/data'),
+  _Item(Icons.storage_outlined, 'Storage', '/storage'),
   _Item(Icons.delete_outline, 'Trash', '/trash'),
 ];
 
@@ -95,6 +98,18 @@ class AppDrawer extends ConsumerWidget {
     final cz = ref.watch(customizeProvider);
     final byRoute = {for (final i in [..._main, ..._extra]) i.route: i};
     // The name and icon colour the user gave an entry in Customize.
+    // How many stores (or the whole-app cap) are close to or over a limit the user set.
+    final storagePolicy = ref.watch(storagePolicyProvider);
+    final storageReport = ref.watch(storageReportProvider);
+    var storageAlerts = 0;
+    if (storageReport != null && storagePolicy.hasLimits) {
+      for (final d in kStores) {
+        final st = limitStatus(storageReport.bytesOf(d.id), storagePolicy.limitOf(d.id), storagePolicy.warnAt);
+        if (st == 'warn' || st == 'full') storageAlerts++;
+      }
+      final t = limitStatus(storageReport.total, storagePolicy.totalLimit, storagePolicy.warnAt);
+      if (t == 'warn' || t == 'full') storageAlerts++;
+    }
     Widget tile(_Item it, {int badge = 0}) {
       final sec = cz.sections[it.route];
       return _tile(context, p, it, badge: badge, label: cz.navLabel(it.route, it.label), tint: sec != null && sec.accent != 0 ? Color(sec.accent) : null);
@@ -154,7 +169,7 @@ class AppDrawer extends ConsumerWidget {
             child: ListView(padding: const EdgeInsets.only(top: 4, bottom: 8), children: [
               for (final it in mainItems) tile(it),
               if (mainItems.isNotEmpty && extraItems.isNotEmpty) Padding(padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 8), child: Divider(height: 1, color: p.border)),
-              for (final it in extraItems) tile(it, badge: it.route == '/trash' ? trashCount : 0),
+              for (final it in extraItems) tile(it, badge: it.route == '/trash' ? trashCount : (it.route == '/storage' ? storageAlerts : 0)),
               Padding(
                 padding: const EdgeInsets.fromLTRB(14, 8, 14, 0),
                 child: Wrap(spacing: 8, runSpacing: 8, children: [
