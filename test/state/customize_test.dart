@@ -14,7 +14,7 @@ void main() {
     const d = Customization();
     expect(d.lookChanged, isFalse);
     expect(d.orderedNav(extra: false).length, 12);
-    expect(d.orderedNav(extra: true).length, 4);
+    expect(d.orderedNav(extra: true).length, 5);
   });
 
   test('a customisation survives JSON, and junk falls back to the defaults', () {

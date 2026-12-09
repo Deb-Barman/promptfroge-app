@@ -22,6 +22,7 @@ import '../ui/screens/library_screen.dart';
 import '../ui/screens/patterns_screen.dart';
 import '../ui/screens/settings_screen.dart';
 import '../ui/screens/shortcuts_screen.dart';
+import '../ui/screens/storage_screen.dart';
 import '../ui/screens/templates_screen.dart';
 import '../ui/screens/trash_screen.dart';
 import '../ui/screens/vault_setup_screen.dart';
@@ -102,6 +103,7 @@ final routerProvider = Provider<GoRouter>((ref) {
       _chromePage('/learn', (s) => const LearnScreen()),
       _chromePage('/graph', (s) => const GraphScreen()),
       _chromePage('/data', (s) => const DataScreen()),
+      _chromePage('/storage', (s) => const StorageScreen()),
       _chromePage('/date-search', (s) => const DateSearchScreen()),
       _chromePage('/trash', (s) => const TrashScreen()),
       _chromePage('/customize', (s) => const CustomizeScreen()),

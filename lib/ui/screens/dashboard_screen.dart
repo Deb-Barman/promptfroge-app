@@ -7,9 +7,11 @@ import '../../core/constants.dart';
 import '../../core/util.dart';
 import '../../domain/engines/analytics.dart';
 import '../../domain/engines/insights.dart';
+import '../../domain/engines/storage.dart';
 import '../../domain/models.dart';
 import '../../state/customize.dart';
 import '../../state/device_settings.dart';
+import '../../state/storage_policy.dart';
 import '../../state/vault_notifier.dart';
 import '../new_prompt_dialog.dart';
 import '../onboarding.dart';
@@ -116,6 +118,7 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
                   PfIconBtn(icon: Icons.calendar_today_outlined, tooltip: 'Search by date', onPressed: () => context.go('/date-search')),
                   PfIconBtn(icon: Icons.hub_outlined, tooltip: 'Prompt graph', onPressed: () => context.go('/graph')),
                   PfIconBtn(icon: Icons.bolt, tooltip: 'Quick capture', onPressed: () => showQuickCapture(context, ref)),
+                  PfIconBtn(icon: Icons.storage_outlined, tooltip: 'Storage', onPressed: () => context.go('/storage')),
                   PfBtn(label: 'New Prompt', icon: Icons.add, primary: true, onPressed: () => showNewPromptDialog(context, ref)),
                 ]),
               ]),
@@ -236,6 +239,7 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
                 _Quick(Icons.school_outlined, 'Learn', p.blue, () => context.go('/learn')),
                 _Quick(Icons.insights_outlined, 'Analytics', p.violet, () => context.go('/analytics')),
                 _Quick(Icons.import_export, 'Import / Export', p.green, () => context.go('/data')),
+                _Quick(Icons.storage_outlined, 'Storage', p.blue, () => context.go('/storage')),
                 _Quick(Icons.delete_outline, 'Trash', p.red, () => context.go('/trash')),
               ]),
             ),
@@ -302,6 +306,12 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
               const SizedBox(height: 12),
               _CategoryPanel(byCategory: sum.byCategory, total: sum.totalPrompts),
             ],
+            ],
+
+            // ------------------------------------------------------------ storage
+            if (cz.dash('storage')) ...[
+            const SizedBox(height: 12),
+            const _StorageCard(),
             ],
 
             // ------------------------------------------------------------ vault
@@ -487,6 +497,72 @@ class _CategoryPanel extends StatelessWidget {
           ]),
         ),
       ]),
+    );
+  }
+}
+
+
+/// Space used by the app next to the cap the user set, with a tap through to the Storage screen.
+class _StorageCard extends ConsumerStatefulWidget {
+  const _StorageCard();
+
+  @override
+  ConsumerState<_StorageCard> createState() => _StorageCardState();
+}
+
+class _StorageCardState extends ConsumerState<_StorageCard> {
+  @override
+  void initState() {
+    super.initState();
+    // the first look at the dashboard measures the vault once; after that the numbers stay fresh by themselves
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted && ref.read(storageReportProvider) == null) ref.read(vaultProvider.notifier).measureStorage();
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final p = context.pf;
+    final report = ref.watch(storageReportProvider);
+    final policy = ref.watch(storagePolicyProvider);
+    final cap = policy.totalLimit;
+    final total = report?.total ?? 0;
+    final status = limitStatus(total, cap, policy.warnAt);
+    final color = status == 'full' ? p.red : (status == 'warn' ? p.amber : p.green);
+
+    // the three biggest stores, so the card says where the space goes
+    final top = <StoreDef>[];
+    if (report != null) {
+      top.addAll(kStores.where((d) => d.counted && report.bytesOf(d.id) > 0));
+      top.sort((a, b) => report.bytesOf(b.id).compareTo(report.bytesOf(a.id)));
+    }
+
+    return PfPanel(
+      title: 'Storage',
+      onTap: () => context.go('/storage'),
+      trailing: Icon(Icons.chevron_right, color: p.textTertiary),
+      child: report == null
+          ? Text('Measuring your vault…', style: TextStyle(fontSize: 12.5, color: p.textTertiary))
+          : Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Row(crossAxisAlignment: CrossAxisAlignment.end, children: [
+                Text(formatBytes(total), style: const TextStyle(fontSize: 24, fontWeight: FontWeight.w800, letterSpacing: -0.4)),
+                const SizedBox(width: 8),
+                Padding(padding: const EdgeInsets.only(bottom: 3), child: Text(cap > 0 ? 'of ${formatBytes(cap)}' : 'used', style: TextStyle(fontSize: 12.5, color: p.textSecondary))),
+              ]),
+              const SizedBox(height: 10),
+              if (cap > 0)
+                ClipRRect(
+                  borderRadius: BorderRadius.circular(6),
+                  child: LinearProgressIndicator(value: usedFraction(total, cap), minHeight: 8, backgroundColor: p.surface3, color: color),
+                ),
+              if (cap > 0) const SizedBox(height: 8),
+              Text(
+                top.isEmpty ? 'Nothing stored yet.' : top.take(3).map((d) => '${d.label} ${formatBytes(report.bytesOf(d.id))}').join('  ·  '),
+                style: TextStyle(fontSize: 12, color: p.textTertiary),
+              ),
+              if (cap == 0)
+                Padding(padding: const EdgeInsets.only(top: 4), child: Text('No cap set. Tap to set limits for any store.', style: TextStyle(fontSize: 12, color: p.textTertiary))),
+            ]),
     );
   }
 }

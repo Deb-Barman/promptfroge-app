@@ -90,6 +90,7 @@ const Map<String, IconData> _kScreenIcons = {
   '/graph': Icons.hub_outlined,
   '/date-search': Icons.event_note_outlined,
   '/data': Icons.import_export,
+  '/storage': Icons.storage_outlined,
   '/trash': Icons.delete_outline,
   '/settings': Icons.settings_outlined,
   '/customize': Icons.palette_outlined,
