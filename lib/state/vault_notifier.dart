@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:math' as math;
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 import '../core/async_queue.dart';
 import '../core/util.dart';
@@ -9,14 +10,17 @@ import '../data/vault/frontmatter.dart' show ParsedNote;
 import '../domain/engines/dna_registry.dart';
 import '../data/vault/vault_fs.dart';
 import '../data/vault/safety_backup.dart';
+import '../data/vault/storage_scanner.dart';
 import '../data/vault/vault_copy.dart';
 import '../data/vault/vault_location.dart';
 import '../data/vault/vault_repository.dart';
 import '../domain/engines/exporter.dart';
 import '../domain/engines/importer.dart';
 import '../domain/engines/search_engine.dart';
+import '../domain/engines/storage.dart';
 import '../domain/models.dart';
 import 'device_settings.dart';
+import 'storage_policy.dart';
 
 enum VaultStatus { none, loading, ready, error }
 
@@ -47,8 +51,15 @@ class VaultNotifier extends Notifier<VaultState> {
   /// actions can never read a prompt, change it and then overwrite a newer change.
   final AsyncQueue _q = AsyncQueue();
 
+  Timer? _measureTimer;
+  bool _measuring = false;
+  bool _measureAgain = false;
+
   @override
-  VaultState build() => VaultState();
+  VaultState build() {
+    ref.onDispose(() => _measureTimer?.cancel());
+    return VaultState();
+  }
 
   VaultLocationService get location => VaultLocationService(ref.read(sharedPrefsProvider));
 
@@ -57,6 +68,7 @@ class VaultNotifier extends Notifier<VaultState> {
   void _emit(VaultData d) {
     DnaRegistry.apply(d.settings.dnaElements);
     state = VaultState(status: VaultStatus.ready, data: d, rootPath: state.rootPath, revision: state.revision + 1);
+    _scheduleMeasure();
   }
 
   // ----------------------------------------------------------- open / close
@@ -106,6 +118,7 @@ class VaultNotifier extends Notifier<VaultState> {
     final data = await repo.loadAll();
     _repo = repo;
     state = VaultState(status: VaultStatus.ready, data: data, rootPath: fs.rootPath, revision: state.revision + 1);
+    _scheduleMeasure();
   }
 
   /// Re-reads the folder (picks up files changed outside the app, like Obsidian does).
@@ -139,6 +152,7 @@ class VaultNotifier extends Notifier<VaultState> {
   Future<Prompt> savePrompt(Prompt p, {bool touch = true}) => _q.run(() => _savePromptNow(p, touch: touch));
 
   Future<Prompt> _savePromptNow(Prompt p, {bool touch = true}) async {
+    if (!_d.prompts.containsKey(p.id)) _guardNew('prompts', p.body.length + p.title.length + 600);
     final copy = p.clone();
     copy.title = Utils.truncate(copy.title, 200);
     if (touch) copy.updatedAt = Utils.nowMs();
@@ -150,6 +164,8 @@ class VaultNotifier extends Notifier<VaultState> {
 
   /// Saves many prompts as one step: one write each, but the app state changes (and screens rebuild) only once.
   Future<List<Prompt>> savePrompts(Iterable<Prompt> prompts) => _q.run(() async {
+        final fresh = prompts.where((x) => !_d.prompts.containsKey(x.id)).toList();
+        if (fresh.isNotEmpty) _guardNew('prompts', fresh.fold<int>(0, (a, x) => a + x.body.length + x.title.length + 600));
         final map = Map<String, Prompt>.of(_d.prompts);
         final saved = <Prompt>[];
         try {
@@ -272,6 +288,7 @@ class VaultNotifier extends Notifier<VaultState> {
   Future<PromptVersion?> createVersion(String promptId, {String note = ''}) async {
     final p = _d.prompts[promptId];
     if (p == null) return null;
+    _guardNew('history', p.body.length + 500);
     final existing = await _r.listVersions(promptId);
     final next = existing.isEmpty ? 1 : existing.last.versionNum + 1;
     final v = PromptVersion(promptId: promptId, versionNum: next, title: p.title, body: p.body, note: note.trim());
@@ -324,6 +341,7 @@ class VaultNotifier extends Notifier<VaultState> {
   // -------------------------------------------------------------- templates
 
   Future<Template> saveTemplate(Template t) async {
+    if (!_d.templates.containsKey(t.id)) _guardNew('templates', t.body.length + 400);
     final c = t.clone()..updatedAt = Utils.nowMs();
     await _r.writeTemplate(c);
     _emit(_d.copyWith(templates: Map<String, Template>.of(_d.templates)..[c.id] = c));
@@ -349,6 +367,7 @@ class VaultNotifier extends Notifier<VaultState> {
   // --------------------------------------------------------------- snippets
 
   Future<Snippet> saveSnippet(Snippet s) async {
+    if (!_d.snippets.containsKey(s.id)) _guardNew('shortcuts', s.body.length + 300);
     final c = s.clone()..updatedAt = Utils.nowMs();
     if (!c.trigger.startsWith('/')) c.trigger = '/${c.trigger}';
     await _r.writeSnippet(c);
@@ -364,6 +383,7 @@ class VaultNotifier extends Notifier<VaultState> {
   // --------------------------------------------------------------- patterns
 
   Future<PromptPattern> savePattern(PromptPattern p) async {
+    if (!_d.customPatterns.containsKey(p.id)) _guardNew('patterns', p.template.length + 500);
     final c = p.clone()
       ..builtin = false
       ..updatedAt = Utils.nowMs();
@@ -382,6 +402,7 @@ class VaultNotifier extends Notifier<VaultState> {
   // ----------------------------------------------------------------- chains
 
   Future<Chain> saveChain(Chain c) async {
+    if (!_d.chains.containsKey(c.id)) _guardNew('chains', c.steps.length * 120 + 400);
     final copy = c.clone()..updatedAt = Utils.nowMs();
     await _r.writeChain(copy);
     _emit(_d.copyWith(chains: Map<String, Chain>.of(_d.chains)..[copy.id] = copy));
@@ -667,6 +688,163 @@ class VaultNotifier extends Notifier<VaultState> {
     }
     return prompts.length + templates.length + patterns.length;
   }
+
+  // ---------------------------------------------------------------- storage
+
+  StoragePolicy _policy() {
+    try {
+      return ref.read(storagePolicyProvider);
+    } catch (_) {
+      return const StoragePolicy();
+    }
+  }
+
+  StorageReport? _lastReport() {
+    try {
+      return ref.read(storageReportProvider);
+    } catch (_) {
+      return null;
+    }
+  }
+
+  SharedPreferences? _prefsOrNull() {
+    try {
+      return ref.read(sharedPrefsProvider);
+    } catch (_) {
+      return null;
+    }
+  }
+
+  void _notify(String message) {
+    try {
+      ref.read(storageNoticeProvider.notifier).state = StorageNotice(message, DateTime.now().microsecondsSinceEpoch);
+    } catch (_) {
+      // nobody is listening
+    }
+  }
+
+  /// Stops the creation of a new item when its store (or the whole app) is set to stop at its limit. Throws
+  /// [StorageFullException] and tells the user why. Editing what already exists is never stopped.
+  void _guardNew(String store, int extraBytes) {
+    final policy = _policy();
+    if (!policy.hasLimits) return;
+    final reason = blockReasonFor(policy: policy, report: _lastReport(), store: store, extraBytes: extraBytes);
+    if (reason == null) return;
+    _notify(reason);
+    throw StorageFullException(reason);
+  }
+
+  /// Keeps the numbers fresh a few seconds after the last change, but only while a limit is set (nothing else needs them).
+  void _scheduleMeasure() {
+    if (_repo == null || !_policy().hasLimits) return;
+    _measureTimer?.cancel();
+    _measureTimer = Timer(const Duration(seconds: 4), () {
+      measureStorage();
+    });
+  }
+
+  /// Measures every store, applies "Auto-clean" limits, records today's size for the growth chart and publishes the
+  /// result in [storageReportProvider]. Returns null when no vault is open.
+  Future<StorageReport?> measureStorage() async {
+    final repo = _repo;
+    if (repo == null) return null;
+    if (_measuring) {
+      _measureAgain = true;
+      return _lastReport();
+    }
+    _measuring = true;
+    try {
+      final prefs = _prefsOrNull();
+      var report = await scanStorage(repo.fs, prefsBytes: preferencesBytes(prefs), backupsDir: findBackupsDir());
+      final policy = _policy();
+      if (policy.hasLimits) {
+        final freed = await _q.run(() => _autoClean(repo.fs, report, policy));
+        if (freed > 0) {
+          _notify('Storage tidied up: ${formatBytes(freed)} freed to stay within your limits.');
+          report = await scanStorage(repo.fs, prefsBytes: preferencesBytes(prefs), backupsDir: findBackupsDir());
+        }
+      }
+      try {
+        ref.read(storageReportProvider.notifier).state = report;
+      } catch (_) {
+        // the notifier was disposed while measuring
+      }
+      if (prefs != null) saveStorageHistory(prefs, StorageTrend.record(loadStorageHistory(prefs), DateTime.now(), report.total));
+      return report;
+    } catch (_) {
+      return _lastReport();
+    } finally {
+      _measuring = false;
+      if (_measureAgain) {
+        _measureAgain = false;
+        unawaited(measureStorage());
+      }
+    }
+  }
+
+  /// Removes leftovers for the stores and the total cap that are set to "Auto-clean". Returns the bytes freed.
+  Future<int> _autoClean(VaultFs fs, StorageReport report, StoragePolicy policy) async {
+    var freed = 0;
+    int excess(int used, int limit) => used - (limit * 0.9).round();
+
+    final trashLimit = policy.limitOf('trash');
+    if (policy.modeOf('trash') == kModeClean && trashLimit > 0 && report.bytesOf('trash') > trashLimit) {
+      freed += await reclaimTrash(fs, bytesToFree: excess(report.bytesOf('trash'), trashLimit));
+    }
+    final historyLimit = policy.limitOf('history');
+    if (policy.modeOf('history') == kModeClean && historyLimit > 0 && report.bytesOf('history') > historyLimit) {
+      final need = excess(report.bytesOf('history'), historyLimit);
+      var got = await reclaimVersions(fs, keepPerPrompt: 3, bytesToFree: need);
+      if (got < need) got += await reclaimVersions(fs, keepPerPrompt: 1, bytesToFree: need - got);
+      freed += got;
+    }
+    final backupLimit = policy.limitOf('backups');
+    if (policy.modeOf('backups') == kModeClean && backupLimit > 0 && report.bytesOf('backups') > backupLimit) {
+      final dir = findBackupsDir();
+      if (dir != null) freed += await reclaimBackups(dir, keepNewest: 1);
+    }
+    if (policy.totalLimit > 0 && policy.totalMode == kModeClean) {
+      final total = report.total - freed;
+      if (total > policy.totalLimit) {
+        var need = excess(total, policy.totalLimit);
+        final t = await reclaimTrash(fs, bytesToFree: need);
+        freed += t;
+        need -= t;
+        if (need > 0) {
+          var v = await reclaimVersions(fs, keepPerPrompt: 3, bytesToFree: need);
+          if (v < need) v += await reclaimVersions(fs, keepPerPrompt: 1, bytesToFree: need - v);
+          freed += v;
+        }
+      }
+    }
+    return freed;
+  }
+
+  /// Frees space on request. [action] is "trash" (everything, or only what was deleted more than [olderThanDays]
+  /// days ago), "history" (keep the newest [keep] versions of every prompt) or "backups" (keep the newest [keep]).
+  /// Returns the bytes freed and measures again.
+  Future<int> reclaimStorage(String action, {int keep = 3, int? olderThanDays}) async {
+    final repo = _r;
+    final freed = await _q.run(() async {
+      switch (action) {
+        case 'trash':
+          final cutoff = olderThanDays == null ? null : Utils.nowMs() - olderThanDays * 86400000;
+          return await reclaimTrash(repo.fs, olderThanMs: cutoff);
+        case 'history':
+          return await reclaimVersions(repo.fs, keepPerPrompt: keep);
+        case 'backups':
+          final dir = findBackupsDir();
+          return dir == null ? 0 : await reclaimBackups(dir, keepNewest: keep);
+        default:
+          return 0;
+      }
+    });
+    await measureStorage();
+    return freed;
+  }
+
+  /// The biggest items of a store (for the Storage screen).
+  Future<List<BigItem>> largestInStore(String store) => largestItems(_r.fs, store);
 
   // ----------------------------------------------------------- safety nets
 

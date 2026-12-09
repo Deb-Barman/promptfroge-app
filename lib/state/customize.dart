@@ -88,6 +88,7 @@ const List<NavDef> kNavDefs = [
   NavDef('/graph', 'Links graph', extra: true),
   NavDef('/date-search', 'Search by date', extra: true),
   NavDef('/data', 'Import / Export', extra: true),
+  NavDef('/storage', 'Storage', extra: true),
   NavDef('/trash', 'Trash', extra: true),
 ];
 
@@ -109,6 +110,7 @@ const List<SectionDef> kDashboardSections = [
   SectionDef('recent', 'Recently edited', 'The latest prompts'),
   SectionDef('consistency', 'Consistency', 'Activity heat map'),
   SectionDef('categories', 'Categories', 'How your prompts are spread'),
+  SectionDef('storage', 'Storage', 'Space used and your limits'),
   SectionDef('vault', 'Vault', 'Where your files live'),
 ];
 
