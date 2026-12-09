@@ -90,4 +90,32 @@ void main() {
     final ctx = tester.element(find.byType(Scaffold).first);
     expect(Theme.of(ctx).scaffoldBackgroundColor, const Color(0xFF102030));
   });
+
+  testWidgets('the Storage icon on the dashboard opens the Storage screen', (tester) async {
+    final c = await _container();
+    await _pumpApp(tester, c);
+    await tester.tap(find.byTooltip('Storage'));
+    await tester.pumpAndSettle();
+    expect(find.text('Whole-app cap'), findsOneWidget);
+    expect(find.text('Plans'), findsOneWidget);
+    await tester.tap(find.text('Whole-app cap'));
+    await tester.pumpAndSettle();
+    expect(find.text('No limit'), findsOneWidget);
+    expect(find.text('Warn me'), findsNothing, reason: 'the modes only show once a limit is picked');
+    await tester.tap(find.text('100 MB'));
+    await tester.pumpAndSettle();
+    expect(find.text('Warn me'), findsOneWidget);
+    expect(find.text('Auto-clean'), findsOneWidget);
+    expect(find.text('Stop new items'), findsOneWidget);
+  });
+
+  testWidgets('Storage is in the menu', (tester) async {
+    final c = await _container();
+    await _pumpApp(tester, c);
+    await _openDrawer(tester);
+    expect(find.text('Storage'), findsWidgets);
+    await tester.tap(find.text('Storage').last);
+    await tester.pumpAndSettle();
+    expect(find.text('Whole-app cap'), findsOneWidget);
+  });
 }
