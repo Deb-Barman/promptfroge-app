@@ -6,6 +6,8 @@ import '../../app/app_drawer.dart';
 import '../../app/nav_history.dart';
 import '../../state/brain_provider.dart';
 import '../../state/customize.dart';
+import '../../state/storage_policy.dart';
+import '../../domain/engines/storage.dart';
 import '../../state/device_settings.dart';
 import '../../state/vault_notifier.dart';
 import '../search_sheet.dart';
@@ -50,6 +52,7 @@ const Map<String, String> kViewLabels = {
   '/settings': 'Settings',
   '/graph': 'Graph',
   '/data': 'Import / Export',
+  '/storage': 'Storage',
   '/date-search': 'Search by date',
   '/trash': 'Trash',
   '/customize': 'Customize',
@@ -96,6 +99,17 @@ class _PfChromeState extends ConsumerState<PfChrome> {
     final sec = cz.sections[widget.currentPath];
     final themed = (sec == null || sec.isEmpty) ? baseTheme : appThemeFor(cz, baseTheme.brightness, path: widget.currentPath);
     final p = themed.extension<PfThemeExt>()?.palette ?? context.pf;
+    // A storage limit was reached or space was freed automatically: say so wherever the user is.
+    ref.listen<StorageNotice?>(storageNoticeProvider, (prev, next) {
+      if (next == null || next.stamp == prev?.stamp) return;
+      final m = ScaffoldMessenger.of(context);
+      m.hideCurrentSnackBar();
+      m.showSnackBar(SnackBar(
+        content: Text(next.message),
+        duration: const Duration(seconds: 6),
+        action: SnackBarAction(label: 'Storage', onPressed: () => context.go('/storage')),
+      ));
+    });
     final zen = ref.watch(zenModeProvider);
     final kb = MediaQuery.of(context).viewInsets.bottom > 0;
     final page = PfChromeScope(openDrawer: _openDrawer, child: widget.child);
@@ -185,6 +199,7 @@ class PfStatusBar extends ConsumerWidget {
       chars += t.body.length + t.name.length;
     }
     final mb = chars / 1048576;
+    final measured = ref.watch(storageReportProvider);
     final brainLevel = ref.watch(brainProvider.select((b) => b.model?.level.level));
     final words = path == '/editor' ? ref.watch(editorWordsProvider) : 0;
     final mono = TextStyle(fontFamily: kMonoFallback.first, fontFamilyFallback: kMonoFallback, fontSize: 11, color: p.textTertiary);
@@ -215,7 +230,14 @@ class PfStatusBar extends ConsumerWidget {
           ),
           const SizedBox(width: 10),
         ],
-        Text('${mb < 0.1 ? mb.toStringAsFixed(2) : mb.toStringAsFixed(1)} MB used locally', style: mono),
+        GestureDetector(
+          behavior: HitTestBehavior.opaque,
+          onTap: () => context.go('/storage'),
+          child: Padding(
+            padding: const EdgeInsets.symmetric(vertical: 4),
+            child: Text('${measured != null ? formatBytes(measured.total) : '${mb < 0.1 ? mb.toStringAsFixed(2) : mb.toStringAsFixed(1)} MB'} used locally', style: mono),
+          ),
+        ),
       ]),
     );
   }
